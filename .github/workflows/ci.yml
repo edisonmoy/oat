@@ -66,6 +66,61 @@ jobs:
           .venv/bin/python scripts/e2e_mcp.py --bin Packages/OatCore/.build/debug
           .venv/bin/python scripts/e2e_outputs.py --bin Packages/OatCore/.build/debug
 
+  cloud:
+    name: Cloud server (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install SQLite, Python and curl
+        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev python3 python3-venv curl
+
+      - name: Test the server
+        working-directory: Cloud
+        run: swift test
+
+      - name: Build oat-cloud and oatctl
+        run: |
+          (cd Cloud && swift build)
+          (cd Packages/OatCore && swift build --product oatctl)
+
+      - name: End-to-end (sync, MCP over HTTP, share links)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet "mcp==2.3.0"
+          scripts/e2e_cloud.sh Packages/OatCore/.build/debug/oatctl .venv/bin/python
+
+  cloud-docker:
+    name: Cloud Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -f Cloud/Dockerfile -t oat-cloud .
+
+      - name: Make a token
+        run: |
+          token=$(openssl rand -hex 24)
+          echo "::add-mask::$token"
+          echo "OAT_CLOUD_TOKEN=$token" >> "$GITHUB_ENV"
+
+      - name: End-to-end against the container
+        run: |
+          docker run -d --name oat -p 127.0.0.1:8787:8787 -e OAT_CLOUD_TOKEN \
+            -e OAT_PUBLIC_URL=http://127.0.0.1:8787 oat-cloud
+          docker run --rm --network host -e OAT_CLOUD_TOKEN -v "$PWD:/src" -w /src swift:6.1-noble bash -c '
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends libsqlite3-dev python3 python3-venv curl > /dev/null
+            (cd Packages/OatCore && swift build --product oatctl)
+            python3 -m venv /tmp/venv && /tmp/venv/bin/pip install --quiet "mcp==2.3.0"
+            scripts/e2e_cloud.sh Packages/OatCore/.build/debug/oatctl /tmp/venv/bin/python http://127.0.0.1:8787'
+          docker inspect --format '{{.State.Health.Status}} as {{.Config.User}}' oat
+
+      - name: Server log
+        if: always()
+        run: docker logs oat || true
+
   build-and-test:
     name: Build & Test
     runs-on: macos-15
