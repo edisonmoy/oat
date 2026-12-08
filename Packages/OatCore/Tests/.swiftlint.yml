@@ -1,0 +1,3 @@
+# Package tests hold long fixture lines (transcripts, JSON payloads).
+disabled_rules:
+  - line_length

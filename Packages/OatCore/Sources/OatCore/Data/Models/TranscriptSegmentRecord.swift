@@ -28,7 +28,8 @@ public struct TranscriptSegmentRecord: Codable, Identifiable, Hashable, Sendable
 
     public static let databaseTableName = "transcriptSegment"
 
-    public init(id: Int64? = nil, meetingId: Int64, speaker: String, startTime: TimeInterval, endTime: TimeInterval, text: String) {
+    public init(id: Int64? = nil, meetingId: Int64, speaker: String,
+                startTime: TimeInterval, endTime: TimeInterval, text: String) {
         self.id = id
         self.meetingId = meetingId
         self.speaker = speaker

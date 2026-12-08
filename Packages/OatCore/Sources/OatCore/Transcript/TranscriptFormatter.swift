@@ -74,7 +74,8 @@ public enum MeetingMarkdown {
             meta.append("**Duration:** \(Int((duration / 60).rounded())) min")
         }
         if !attendees.isEmpty {
-            meta.append("**Attendees:** " + attendees.map { a in a.email.map { "\(a.name) <\($0)>" } ?? a.name }.joined(separator: ", "))
+            let names = attendees.map { a in a.email.map { "\(a.name) <\($0)>" } ?? a.name }
+            meta.append("**Attendees:** " + names.joined(separator: ", "))
         }
         out += meta.joined(separator: "  \n") + "\n\n"
 

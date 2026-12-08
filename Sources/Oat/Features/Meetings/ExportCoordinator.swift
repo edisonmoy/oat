@@ -1,3 +1,4 @@
+import OatCore
 import AppKit
 import UniformTypeIdentifiers
 
@@ -21,8 +22,12 @@ struct ExportCoordinator {
         panel.allowedContentTypes = [mdType, .pdf]
         panel.nameFieldStringValue = "\(meeting.title).md"
 
-        guard let window = NSApp.keyWindow else { return }
-        let response = await panel.beginSheetModal(for: window)
+        let response: NSApplication.ModalResponse
+        if let window = NSApp.keyWindow {
+            response = await panel.beginSheetModal(for: window)
+        } else {
+            response = panel.runModal()
+        }
         guard response == .OK, let url = panel.url else { return }
 
         do {
@@ -32,7 +37,7 @@ struct ExportCoordinator {
                 try markdown.write(to: url, atomically: true, encoding: .utf8)
             }
         } catch {
-            print("Export failed: \(error)")
+            NSAlert(error: error).runModal()
         }
     }
 }

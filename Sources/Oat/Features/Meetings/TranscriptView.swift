@@ -1,62 +1,70 @@
+import OatCore
 import SwiftUI
 
-/// Shows live or post-meeting transcript segments with Me/Them labels.
+/// One line of the transcript as shown: consecutive segments from the same
+/// speaker are joined (`TranscriptFormatter`).
 struct TranscriptView: View {
-    let segments: [TranscriptSegmentRecord]
+    let lines: [DialogueLine]
+    var live = false
+
+    init(segments: [TranscriptSegmentRecord]) {
+        lines = TranscriptFormatter.lines(segments)
+    }
+
+    init(liveSegments: [TranscriptSegment]) {
+        lines = TranscriptFormatter.lines(liveSegments)
+        live = true
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(segments) { seg in
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if live {
+                        Label("Live — rough; the final transcript is made after the call",
+                              systemImage: "dot.radiowaves.left.and.right")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(seg.speaker == "me" ? "Me" : "Them")
+                            Text(Speaker.displayName(line.speaker))
                                 .font(.caption.bold())
-                                .foregroundStyle(seg.speaker == "me" ? Color.accentColor : .secondary)
-                                .frame(width: 36, alignment: .trailing)
-
-                            Text(seg.text)
+                                .foregroundStyle(line.speaker == Speaker.me ? Color.accentColor : .secondary)
+                                .frame(width: 40, alignment: .trailing)
+                            Text(line.text)
                                 .font(.callout)
+                                .foregroundStyle(live ? .secondary : .primary)
                                 .textSelection(.enabled)
-
                             Spacer(minLength: 0)
-
-                            Text(formatTime(seg.startTime))
-                                .font(.caption2)
+                            Text(TranscriptFormatter.timestamp(line.start))
+                                .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.tertiary)
-                                .monospacedDigit()
                         }
-                        .id(seg.id)
+                        .id(index)
                     }
                 }
                 .padding()
             }
-            .onChange(of: segments.count) { _, _ in
-                if let last = segments.last?.id {
-                    withAnimation { proxy.scrollTo(last, anchor: .bottom) }
-                }
+            .onChange(of: lines.count) { _, count in
+                guard live, count > 0 else { return }
+                withAnimation { proxy.scrollTo(count - 1, anchor: .bottom) }
             }
         }
     }
-
-    private func formatTime(_ seconds: TimeInterval) -> String {
-        let m = Int(seconds) / 60
-        let s = Int(seconds) % 60
-        return String(format: "%d:%02d", m, s)
-    }
 }
 
-/// Two horizontal bars showing mic and system audio levels (0–1).
+/// Two bars showing mic and system audio levels (0–1).
 struct AudioLevelView: View {
     let micLevel: Float
     let systemLevel: Float
 
     var body: some View {
         HStack(spacing: 4) {
-            LevelBar(label: "Mic", level: micLevel, color: .accentColor)
-            LevelBar(label: "Sys", level: systemLevel, color: .orange)
+            LevelBar(label: "Me", level: micLevel, color: .accentColor)
+            LevelBar(label: "Them", level: systemLevel, color: .orange)
         }
-        .frame(height: 20)
+        .frame(height: 16)
     }
 }
 
@@ -70,14 +78,12 @@ private struct LevelBar: View {
             Text(label)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-                .frame(width: 22, alignment: .trailing)
+                .frame(width: 30, alignment: .trailing)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color.secondary.opacity(0.15))
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(color)
-                        .frame(width: geo.size.width * CGFloat(level))
+                    RoundedRectangle(cornerRadius: 2).fill(Color.secondary.opacity(0.15))
+                    RoundedRectangle(cornerRadius: 2).fill(color)
+                        .frame(width: geo.size.width * CGFloat(min(1, max(0, level))))
                 }
             }
         }

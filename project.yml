@@ -7,19 +7,25 @@ options:
   groupSortPosition: top
 
 packages:
+  OatCore:
+    path: Packages/OatCore
   GRDB:
     url: https://github.com/groue/GRDB.swift
-    from: "6.29.0"
+    from: "7.0.0"
+  MCP:
+    url: https://github.com/modelcontextprotocol/swift-sdk
+    from: "0.12.0"
   WhisperKit:
     url: https://github.com/argmaxinc/WhisperKit
     from: "0.9.0"
 
 settings:
   base:
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
     SWIFT_VERSION: "5.9"
     DEVELOPMENT_TEAM: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
 
 targets:
   Oat:
@@ -28,10 +34,35 @@ targets:
     sources:
       - path: Sources/Oat
     dependencies:
+      - package: OatCore
+        product: OatCore
       - package: GRDB
       - package: WhisperKit
+      - target: oat-mcp
+        embed: false
+        link: false
+      - target: oatctl
+        embed: false
+        link: false
       - sdk: NaturalLanguage.framework
       - sdk: PDFKit.framework
+      - sdk: CoreAudio.framework
+      - sdk: ServiceManagement.framework
+    postBuildScripts:
+      # Ship the MCP server and CLI inside the app so `claude mcp add` can
+      # point at /Applications/Oat.app/Contents/MacOS/oat-mcp.
+      - name: Embed command-line tools
+        script: |
+          set -e
+          for tool in oat-mcp oatctl; do
+            cp -f "${BUILT_PRODUCTS_DIR}/${tool}" "${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/${tool}"
+          done
+        inputFiles:
+          - $(BUILT_PRODUCTS_DIR)/oat-mcp
+          - $(BUILT_PRODUCTS_DIR)/oatctl
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/oat-mcp
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/oatctl
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.oat.Oat
@@ -41,19 +72,50 @@ targets:
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         ENABLE_HARDENED_RUNTIME: YES
         COMBINE_HIDPI_IMAGES: YES
-        # Phase 2: microphone + screen-capture (system audio via ScreenCaptureKit)
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Oat records your microphone to transcribe what you say during meetings."
         INFOPLIST_KEY_NSScreenCaptureDescription: "Oat captures system audio so it can transcribe the other participants in your meetings."
-        # Phase 5: calendar access
-        INFOPLIST_KEY_NSCalendarsUsageDescription: "Oat reads your calendar to auto-title meeting notes and pull in attendees."
+        INFOPLIST_KEY_NSAudioCaptureUsageDescription: "Oat captures system audio so it can transcribe the other participants in your meetings."
+        INFOPLIST_KEY_NSCalendarsUsageDescription: "Oat reads your calendar to title meeting notes, pull in attendees and notice when a call starts."
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Oat reads your calendar to title meeting notes, pull in attendees and notice when a call starts."
+    # Not sandboxed (distributed outside the Mac App Store): the data folder in
+    # ~/Library/Application Support/Oat must be readable by oat-mcp, which MCP
+    # clients launch, without macOS asking for access to another app's data.
     entitlements:
       path: Sources/Oat/Oat.entitlements
       properties:
-        com.apple.security.app-sandbox: true
         com.apple.security.device.audio-input: true
         com.apple.security.personal-information.calendars: true
-        com.apple.security.files.user-selected.read-write: true
-        com.apple.security.network.client: true
+
+  oat-mcp:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Packages/OatCore/Sources/oat-mcp
+    dependencies:
+      - package: OatCore
+        product: OatMCP
+      - package: OatCore
+        product: OatCore
+      - package: MCP
+    settings:
+      base:
+        PRODUCT_NAME: oat-mcp
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+
+  oatctl:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Packages/OatCore/Sources/oatctl
+    dependencies:
+      - package: OatCore
+        product: OatCore
+    settings:
+      base:
+        PRODUCT_NAME: oatctl
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
 
   OatTests:
     type: bundle.unit-test
@@ -62,6 +124,8 @@ targets:
       - path: Tests/OatTests
     dependencies:
       - target: Oat
+      - package: OatCore
+        product: OatCore
       - package: GRDB
 
 schemes:

@@ -98,11 +98,14 @@ public struct MarkdownFolderOutput: OutputTarget {
     public func push(_ snapshot: MeetingSnapshot) async throws -> URL? {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent(fileName(for: snapshot))
+        let attendeeList = snapshot.attendees
+            .map { "\"\($0.name.replacingOccurrences(of: "\"", with: "'"))\"" }
+            .joined(separator: ", ")
         let frontMatter = """
         ---
         oat_uid: \(snapshot.uid)
         date: \(ISO8601DateFormatter().string(from: snapshot.startedAt))
-        attendees: [\(snapshot.attendees.map { "\"\($0.name.replacingOccurrences(of: "\"", with: "'"))\"" }.joined(separator: ", "))]
+        attendees: [\(attendeeList)]
         ---
 
         """

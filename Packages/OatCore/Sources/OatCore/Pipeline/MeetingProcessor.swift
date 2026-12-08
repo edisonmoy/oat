@@ -164,10 +164,23 @@ public struct MeetingProcessor: Sendable {
         let merged = TranscriptMerger().merge(mic: mic, system: system)
         report.droppedEchoes = merged.droppedEchoes
         report.notices.append(contentsOf: merged.warnings)
-        let records = merged.segments.map {
-            TranscriptSegmentRecord(meetingId: meetingId, speaker: $0.speaker, startTime: $0.start, endTime: $0.end, text: $0.text)
+
+        // A meeting recorded in several parts (stopped, then resumed): this
+        // part's times continue from when it started, after the first part.
+        // Earlier parts' segments are kept, so re-running a part is harmless.
+        let parts = try RecordingRepository(database: database).forMeeting(meetingId)
+        let firstStart = parts.map(\.startedAt).min() ?? recording.startedAt
+        let offset = max(0, recording.startedAt.timeIntervalSince(firstStart))
+        let transcripts = TranscriptRepository(database: database)
+        let earlier = offset > 0 ? try transcripts.forMeeting(meetingId).filter { $0.startTime < offset } : []
+        let records = earlier.map {
+            TranscriptSegmentRecord(meetingId: meetingId, speaker: $0.speaker, startTime: $0.startTime,
+                                    endTime: $0.endTime, text: $0.text)
+        } + merged.segments.map {
+            TranscriptSegmentRecord(meetingId: meetingId, speaker: $0.speaker, startTime: $0.start + offset,
+                                    endTime: $0.end + offset, text: $0.text)
         }
-        try TranscriptRepository(database: database).replaceAll(meetingId: meetingId, segments: records)
+        try transcripts.replaceAll(meetingId: meetingId, segments: records)
         report.segments = records.count
         if recording.duration == nil, let id = recording.id, let end = merged.segments.map(\.end).max() {
             try RecordingRepository(database: database).updateDuration(id, duration: end)
@@ -202,7 +215,8 @@ public struct MeetingProcessor: Sendable {
             for kind in [Note.Kind.raw, .enhanced] {
                 if let note = try notes.note(for: meetingId, kind: kind) { try service.indexNote(note) }
             }
-            try service.indexTranscriptSegments(TranscriptRepository(database: database).forMeeting(meetingId), meetingId: meetingId)
+            let segments = try TranscriptRepository(database: database).forMeeting(meetingId)
+            try service.indexTranscriptSegments(segments, meetingId: meetingId)
             report.embedded = try EmbeddingRepository(database: database).allForMeeting(meetingId).count
         } catch {
             report.warnings.append("Search index wasn't updated: \(Self.describe(error))")
@@ -287,7 +301,7 @@ public struct MeetingProcessor: Sendable {
         var errorDescription: String? { "No transcription model is available. Open Settings to download one." }
     }
 
-    static func describe(_ error: Error) -> String {
+    public static func describe(_ error: Error) -> String {
         if let localized = (error as? LocalizedError)?.errorDescription { return localized }
         let ns = error as NSError
         if let message = ns.userInfo[NSLocalizedDescriptionKey] as? String { return message }

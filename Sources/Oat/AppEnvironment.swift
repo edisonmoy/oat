@@ -1,23 +1,25 @@
-import Foundation
 import Combine
+import Foundation
 import GRDB
+import OatCore
 
-/// Root object graph for the app: owns the database, repositories, and a live
-/// list of meetings observed straight from SQLite. Injected into the SwiftUI
-/// environment by `OatApp`.
+/// Root object graph: the shared database, repositories, services, settings
+/// and the recording coordinator. Lists of meetings and folders are kept live
+/// with `ValueObservation`, so changes made by the background pipeline (or
+/// `oatctl`) show up straight away.
 @MainActor
 final class AppEnvironment: ObservableObject {
-    /// Live list of meetings, kept in sync with the database via `ValueObservation`.
     @Published private(set) var meetings: [Meeting] = []
-
-    /// Live list of folders.
     @Published private(set) var folders: [Folder] = []
-
-    /// Set when something outside the list (e.g. the New Meeting menu command)
-    /// creates a meeting that the UI should select.
+    /// A meeting the UI should select (New Meeting command, recording started).
     @Published var pendingSelection: Int64?
+    /// Shown once after moving data out of the old sandbox container.
+    @Published var migrationNotice: String?
 
+    let root: URL
     let database: AppDatabase
+    let settings: SettingsStore
+
     let meetingRepository: MeetingRepository
     let noteRepository: NoteRepository
     let folderRepository: FolderRepository
@@ -28,24 +30,32 @@ final class AppEnvironment: ObservableObject {
     let attendeeRepository: AttendeeRepository
     let embeddingRepository: EmbeddingRepository
     let chatRepository: ChatRepository
+    let insightRepository: InsightRepository
+    let outputLogRepository: OutputLogRepository
+    let library: MeetingLibrary
 
-    let audioCapture: LiveAudioCaptureService
     let transcriber: WhisperTranscriber
     let calendarService: CalendarService
-    let embeddingService: EmbeddingService
+    let embedder: any Embedder
     let semanticSearchRepository: SemanticSearchRepository
+
+    private(set) lazy var recording = RecordingCoordinator(env: self)
 
     private var meetingsObservation: AnyDatabaseCancellable?
     private var foldersObservation: AnyDatabaseCancellable?
 
-    init() {
+    init(root: URL = OatPaths.root(), settings: SettingsStore? = nil) {
+        self.root = root
+        self.settings = settings ?? SettingsStore()
+        // Copy data out of the old sandbox container once; a failure leaves it there.
+        let legacy = OatPaths.legacySandboxRoot(home: FileManager.default.homeDirectoryForCurrentUser)
+        let moved = try? LegacyMigration.run(from: legacy, to: root)
         do {
-            let directory = try AppEnvironment.supportDirectory()
-            let dbQueue = try DatabaseQueue(path: directory.appendingPathComponent("oat.sqlite").path)
-            database = try AppDatabase(dbQueue)
+            database = try AppDatabase.openShared(at: OatPaths.databaseURL(root: root))
         } catch {
-            fatalError("Failed to open Oat database: \(error)")
+            fatalError("Couldn't open the Oat database at \(root.path): \(error)")
         }
+
         meetingRepository = MeetingRepository(database: database)
         noteRepository = NoteRepository(database: database)
         folderRepository = FolderRepository(database: database)
@@ -56,38 +66,64 @@ final class AppEnvironment: ObservableObject {
         attendeeRepository = AttendeeRepository(database: database)
         embeddingRepository = EmbeddingRepository(database: database)
         chatRepository = ChatRepository(database: database)
-        audioCapture = LiveAudioCaptureService()
-        transcriber = WhisperTranscriber()
+        insightRepository = InsightRepository(database: database)
+        outputLogRepository = OutputLogRepository(database: database)
+        library = MeetingLibrary(database: database)
+
+        transcriber = WhisperTranscriber(modelsDirectory: root.appendingPathComponent("models", isDirectory: true),
+                                         preferredModel: self.settings.settings.transcriptionModel)
         calendarService = CalendarService()
-        let embedder: any Embedder = NLEmbedder() ?? UnimplementedEmbedder()
-        embeddingService = EmbeddingService(embedder: embedder, repository: embeddingRepository)
+        embedder = NLEmbedder() ?? UnimplementedEmbedder()
         semanticSearchRepository = SemanticSearchRepository(database: database, embedder: embedder)
 
+        if let moved, moved.movedDatabase {
+            migrationNotice = "Your meetings were moved to \(root.path) so other tools (like the MCP server) can read them."
+        }
         try? templateRepository.seedDefaultsIfEmpty()
-        observeMeetings()
-        observeFolders()
+        observe()
     }
 
-    private func observeMeetings() {
-        let observation = ValueObservation.tracking { db in
-            try Meeting.order(Column("startedAt").desc).fetchAll(db)
-        }
-        meetingsObservation = observation.start(
-            in: database.dbWriter,
-            onError: { print("Meetings observation error: \($0)") },
-            onChange: { [weak self] meetings in self?.meetings = meetings }
-        )
+    /// The pipeline, configured from the current settings and Keychain.
+    func makeProcessor(settings: OatSettings, secrets: OatSecrets) -> MeetingProcessor {
+        let provider = EnhancementProvider(rawValue: settings.enhancementProvider) ?? .cloud
+        return MeetingProcessor(
+            database: database, root: root,
+            transcriber: transcriber,
+            enhancer: NoteEngineFactory.make(provider: provider, secrets: secrets, model: settings.claudeModel),
+            embedder: embedder,
+            audio: AVAudioPostProcessor(),
+            outputs: settings.outputTargets(secrets: secrets),
+            sync: settings.syncClient(secrets: secrets, database: database),
+            options: MeetingProcessor.Options(settings: settings))
     }
 
-    private func observeFolders() {
-        let observation = ValueObservation.tracking { db in
-            try Folder.order(Column("name")).fetchAll(db)
-        }
-        foldersObservation = observation.start(
-            in: database.dbWriter,
-            onError: { print("Folders observation error: \($0)") },
-            onChange: { [weak self] folders in self?.folders = folders }
-        )
+    func makeProcessor() -> MeetingProcessor {
+        makeProcessor(settings: settings.settings, secrets: KeychainStore.secrets())
+    }
+
+    func noteEngine() -> any NoteEnhancer {
+        NoteEngineFactory.make(provider: settings.provider, secrets: KeychainStore.secrets(),
+                               model: settings.settings.claudeModel)
+    }
+
+    func chatEngine() -> any ChatEngine {
+        ChatEngineFactory.make(provider: settings.provider, secrets: KeychainStore.secrets(),
+                               model: settings.settings.claudeModel)
+    }
+
+    // MARK: - Observation
+
+    private func observe() {
+        meetingsObservation = ValueObservation
+            .tracking { db in try Meeting.order(Column("startedAt").desc).fetchAll(db) }
+            .start(in: database.dbWriter, scheduling: .immediate,
+                   onError: { print("Meetings observation error: \($0)") },
+                   onChange: { [weak self] in self?.meetings = $0 })
+        foldersObservation = ValueObservation
+            .tracking { db in try Folder.order(Column("name")).fetchAll(db) }
+            .start(in: database.dbWriter, scheduling: .immediate,
+                   onError: { print("Folders observation error: \($0)") },
+                   onChange: { [weak self] in self?.folders = $0 })
     }
 
     // MARK: - Folders
@@ -95,91 +131,49 @@ final class AppEnvironment: ObservableObject {
     func createFolder(name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        do {
-            try folderRepository.create(name: trimmed)
-        } catch {
-            print("Create folder failed: \(error)")
-        }
+        _ = try? folderRepository.create(name: trimmed)
     }
 
     func deleteFolder(_ folder: Folder) {
         guard let id = folder.id else { return }
-        do {
-            try folderRepository.delete(id)
-        } catch {
-            print("Delete folder failed: \(error)")
-        }
+        try? folderRepository.delete(id)
     }
 
     func assignMeeting(_ meeting: Meeting, folderID: Int64?) {
         guard let id = meeting.id else { return }
-        do {
-            try meetingRepository.setFolder(id, folderId: folderID)
-        } catch {
-            print("Assign meeting failed: \(error)")
-        }
+        try? meetingRepository.setFolder(id, folderId: folderID)
     }
 
     // MARK: - Search
 
-    /// Keyword (FTS5) + semantic search, deduplicated and keyword-results-first.
+    /// Keyword (FTS5) results first, then semantic matches not already found.
     func hybridSearch(_ text: String) -> [Meeting] {
-        let keyword = search(text)
+        let keyword = (try? searchRepository.search(text)) ?? []
         let semantic = (try? semanticSearchRepository.search(text)) ?? []
-        var seen = Set<Int64>(keyword.compactMap(\.id))
+        var seen = Set(keyword.compactMap(\.id))
         var result = keyword
-        for match in semantic where !seen.contains(match.meetingId) {
-            seen.insert(match.meetingId)
-            if let m = meetings.first(where: { $0.id == match.meetingId }) { result.append(m) }
+        for match in semantic where seen.insert(match.meetingId).inserted {
+            if let meeting = meetings.first(where: { $0.id == match.meetingId }) { result.append(meeting) }
         }
         return result
     }
 
-    func search(_ text: String) -> [Meeting] {
-        do {
-            return try searchRepository.search(text)
-        } catch {
-            print("Search failed: \(error)")
-            return []
-        }
-    }
+    // MARK: - Meetings
 
     @discardableResult
-    func createMeeting() -> Meeting? {
-        do {
-            return try meetingRepository.create()
-        } catch {
-            print("Create meeting failed: \(error)")
-            return nil
-        }
+    func createMeeting(title: String = "Untitled meeting", calendarEventId: String? = nil) -> Meeting? {
+        try? meetingRepository.create(title: title, calendarEventId: calendarEventId)
     }
 
-    /// Creates a meeting and asks the UI to select it.
     func requestNewMeeting() {
-        if let meeting = createMeeting() {
-            pendingSelection = meeting.id
-        }
+        if let meeting = createMeeting() { pendingSelection = meeting.id }
     }
 
+    /// Deletes the meeting and its audio.
     func deleteMeeting(_ meeting: Meeting) {
         guard let id = meeting.id else { return }
-        do {
-            try meetingRepository.delete(id)
-        } catch {
-            print("Delete meeting failed: \(error)")
-        }
-    }
-
-    private static func supportDirectory() throws -> URL {
-        let fileManager = FileManager.default
-        let base = try fileManager.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        let directory = base.appendingPathComponent("Oat", isDirectory: true)
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
+        let directory = OatPaths.recordingsDirectory(root: root).appendingPathComponent("\(id)")
+        try? meetingRepository.delete(id)
+        try? FileManager.default.removeItem(at: directory)
     }
 }

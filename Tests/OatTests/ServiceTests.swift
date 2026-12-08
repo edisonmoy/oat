@@ -1,10 +1,12 @@
+import AVFoundation
+import OatCore
 import XCTest
 @testable import Oat
 
 // MARK: - KeychainStore
 
 final class KeychainStoreTests: XCTestCase {
-    // Use a per-run unique key to avoid cross-test interference.
+    // A per-run key so tests never touch real credentials.
     private let testKey = "com.oat.test.\(UUID().uuidString)"
 
     override func tearDown() {
@@ -31,81 +33,158 @@ final class KeychainStoreTests: XCTestCase {
     func testGetMissingKeyReturnsNil() {
         XCTAssertNil(KeychainStore.get("com.oat.test.key.definitely.missing"))
     }
-}
 
-// MARK: - AudioCaptureService
-
-final class AudioCaptureServiceTests: XCTestCase {
-    func testUnimplementedStartThrowsNotImplemented() async {
-        let service = UnimplementedAudioCaptureService()
-        do {
-            try await service.start(meetingID: 42)
-            XCTFail("Expected notImplemented error")
-        } catch AudioCaptureError.notImplemented {
-            // expected
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
-    }
-
-    func testUnimplementedStopCompletes() async {
-        let service = UnimplementedAudioCaptureService()
-        await service.stop()
+    func testSecretsReadsEveryKey() {
+        // Reads whatever is stored; the call must not crash and must map keys.
+        let secrets = KeychainStore.secrets()
+        XCTAssertEqual(secrets.anthropicKey, KeychainStore.get(OatSecrets.Key.anthropicKey.rawValue))
+        XCTAssertEqual(secrets.cloudToken, KeychainStore.get(OatSecrets.Key.cloudToken.rawValue))
     }
 }
 
-// MARK: - Transcriber
+// MARK: - SettingsStore
 
-final class TranscriberTests: XCTestCase {
-    func testUnimplementedTranscriberReturnsEmpty() async throws {
-        let transcriber = UnimplementedTranscriber()
-        let result = try await transcriber.transcribe(audioURL: URL(fileURLWithPath: "/dev/null"), speaker: "me")
-        XCTAssertTrue(result.isEmpty)
+@MainActor
+final class SettingsStoreTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suite: String!
+
+    override func setUp() async throws {
+        suite = "oat.tests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
     }
 
-    func testTranscriptSegmentProperties() {
-        let segment = TranscriptSegment(speaker: "them", start: 1.0, end: 2.5, text: "Hello world")
-        XCTAssertEqual(segment.speaker, "them")
-        XCTAssertEqual(segment.start, 1.0)
-        XCTAssertEqual(segment.end, 2.5)
-        XCTAssertEqual(segment.text, "Hello world")
-        XCTAssertNotNil(segment.id)
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
     }
 
-    func testTranscriptSegmentHashableAndEquatable() {
-        let seg1 = TranscriptSegment(speaker: "me", start: 0, end: 1, text: "hi")
-        let seg2 = TranscriptSegment(speaker: "me", start: 0, end: 1, text: "hi")
-        // Each instance gets a fresh UUID, so they're never equal.
-        XCTAssertNotEqual(seg1, seg2)
-        // Exercise synthesized hash(into:) via Set insertion.
-        let set = Set([seg1, seg2])
-        XCTAssertEqual(set.count, 2)
+    func testDefaultsOnFirstLaunch() {
+        let store = SettingsStore(defaults: defaults)
+        XCTAssertEqual(store.settings, OatSettings())
+        XCTAssertEqual(store.provider, .cloud)
     }
-}
 
-// MARK: - Embedder
+    func testChangesPersist() {
+        let store = SettingsStore(defaults: defaults)
+        store.settings.detectionMode = .automatic
+        store.settings.markdownFolder = "~/Notes"
+        let reloaded = SettingsStore(defaults: defaults)
+        XCTAssertEqual(reloaded.settings.detectionMode, .automatic)
+        XCTAssertEqual(reloaded.settings.markdownFolder, "~/Notes")
+    }
 
-final class EmbedderTests: XCTestCase {
-    func testUnimplementedEmbedderReturnsEmpty() {
-        let embedder = UnimplementedEmbedder()
-        XCTAssertTrue(embedder.embed("hello world").isEmpty)
+    func testCarriesOverOldKeys() {
+        defaults.set("cloud", forKey: "enhancementProvider")
+        defaults.set(true, forKey: "privacyMode")
+        defaults.set(false, forKey: "keepAudio")
+        let store = SettingsStore(defaults: defaults)
+        XCTAssertEqual(store.provider, .local)
+        XCTAssertFalse(store.settings.keepAudio)
+    }
+
+    func testOldProviderWithoutPrivacyMode() {
+        defaults.set("local", forKey: "enhancementProvider")
+        XCTAssertEqual(SettingsStore(defaults: defaults).provider, .local)
+    }
+
+    func testUnknownProviderFallsBackToCloud() {
+        let store = SettingsStore(defaults: defaults)
+        store.settings.enhancementProvider = "something-else"
+        XCTAssertEqual(store.provider, .cloud)
     }
 }
 
 // MARK: - EnhancementProvider
 
 final class EnhancementProviderTests: XCTestCase {
-    func testIdentifiers() {
-        XCTAssertEqual(EnhancementProvider.cloud.id, "cloud")
-        XCTAssertEqual(EnhancementProvider.local.id, "local")
+    func testIdentifiersAndLabels() {
+        XCTAssertEqual(EnhancementProvider.allCases.map(\.id), ["cloud", "local"])
+        XCTAssertTrue(EnhancementProvider.cloud.label.contains("Claude"))
+        XCTAssertTrue(EnhancementProvider.local.label.contains("this Mac"))
+    }
+}
+
+// MARK: - Recording helpers
+
+@MainActor
+final class RecordingHelperTests: XCTestCase {
+    func testEachRecordingGetsItsOwnFolder() {
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let folder = RecordingCoordinator.partFolder(meetingId: 42, at: date)
+        XCTAssertTrue(folder.hasPrefix("42/"))
+        XCTAssertNotEqual(folder, RecordingCoordinator.partFolder(meetingId: 42, at: date.addingTimeInterval(1)))
+    }
+}
+
+// MARK: - AVAudioPostProcessor
+
+final class AudioPostProcessorTests: XCTestCase {
+    private var dir: URL!
+
+    override func setUp() async throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("oat-audio-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
-    func testLabels() {
-        XCTAssertTrue(EnhancementProvider.cloud.label.contains("Cloud"))
-        XCTAssertTrue(EnhancementProvider.local.label.contains("On-device"))
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: dir)
     }
 
-    func testAllCasesCount() {
-        XCTAssertEqual(EnhancementProvider.allCases.count, 2)
+    /// 4 s of 48 kHz mono float audio: quiet for 2 s, then loud.
+    private func makeCAF() throws -> URL {
+        let url = dir.appendingPathComponent("mic.caf")
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false)!
+        let file = try AVAudioFile(forWriting: url, settings: format.settings,
+                                   commonFormat: .pcmFormatFloat32, interleaved: false)
+        let frames: AVAudioFrameCount = 48_000 * 4
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+        buffer.frameLength = frames
+        let data = buffer.floatChannelData![0]
+        for i in 0..<Int(frames) {
+            let amplitude: Float = i < 96_000 ? 0.01 : 0.5
+            data[i] = amplitude * sinf(Float(i) * 2 * .pi * 440 / 48_000)
+        }
+        try file.write(from: buffer)
+        return url
+    }
+
+    func testRelativeEnergiesFollowLoudness() throws {
+        let url = try makeCAF()
+        let segments = [
+            TranscriptSegment(speaker: "me", start: 0, end: 2, text: "quiet"),
+            TranscriptSegment(speaker: "me", start: 2, end: 4, text: "loud"),
+            TranscriptSegment(speaker: "me", start: 10, end: 12, text: "past the end")
+        ]
+        let energies = try XCTUnwrap(AVAudioPostProcessor().relativeEnergies(fileURL: url, segments: segments))
+        XCTAssertEqual(energies.count, 3)
+        XCTAssertLessThan(energies[0], energies[1])
+        XCTAssertEqual(energies[2], 0)
+    }
+
+    func testRelativeEnergiesNilWithoutSegmentsOrFile() {
+        let processor = AVAudioPostProcessor()
+        XCTAssertNil(processor.relativeEnergies(fileURL: dir.appendingPathComponent("missing.caf"),
+                                                segments: [TranscriptSegment(speaker: "me", start: 0, end: 1, text: "x")]))
+        XCTAssertNil(processor.relativeEnergies(fileURL: dir, segments: []))
+    }
+
+    func testCompressIsLosslessAndSmaller() async throws {
+        let url = try makeCAF()
+        let result = try await AVAudioPostProcessor().compress(fileURL: url)
+        let compressed = try XCTUnwrap(result)
+        XCTAssertEqual(compressed.pathExtension, "m4a")
+        let original = try AVAudioFile(forReading: url)
+        let encoded = try AVAudioFile(forReading: compressed)
+        XCTAssertEqual(Double(encoded.length), Double(original.length), accuracy: 48_000)
+        let originalSize = try XCTUnwrap(try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int)
+        let encodedSize = try XCTUnwrap(try FileManager.default.attributesOfItem(atPath: compressed.path)[.size] as? Int)
+        XCTAssertLessThan(encodedSize, originalSize)
+    }
+
+    func testCompressSkipsNonCAF() async throws {
+        let url = dir.appendingPathComponent("already.m4a")
+        try Data().write(to: url)
+        let result = try await AVAudioPostProcessor().compress(fileURL: url)
+        XCTAssertNil(result)
     }
 }

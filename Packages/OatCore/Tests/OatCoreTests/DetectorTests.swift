@@ -54,7 +54,7 @@ final class MeetingDetectorTests: XCTestCase {
     func testAutomaticStartsAndStopsAfterGrace() {
         var d = MeetingDetector(mode: .automatic)
         _ = d.micClientsChanged([zoom], at: at(0))
-        guard case .start? = d.tick(at: at(4), calendar: nil).first else { return XCTFail() }
+        guard case .start? = d.tick(at: at(4), calendar: nil).first else { return XCTFail("expected .start") }
         XCTAssertTrue(d.isRecording)
 
         // Mic released briefly (mute toggles), then back: no stop.
@@ -83,20 +83,20 @@ final class MeetingDetectorTests: XCTestCase {
     func testDismissSuppressesUntilMicReleased() {
         var d = MeetingDetector(mode: .prompt)
         _ = d.micClientsChanged([zoom], at: at(0))
-        guard case .prompt? = d.tick(at: at(5), calendar: nil).first else { return XCTFail() }
+        guard case .prompt? = d.tick(at: at(5), calendar: nil).first else { return XCTFail("expected .prompt") }
         d.userDismissedPrompt()
         XCTAssertEqual(d.tick(at: at(60), calendar: nil), [])
 
         // Next call: prompts again.
         _ = d.micClientsChanged([], at: at(100))
         _ = d.micClientsChanged([zoom], at: at(200))
-        guard case .prompt? = d.tick(at: at(205), calendar: nil).first else { return XCTFail() }
+        guard case .prompt? = d.tick(at: at(205), calendar: nil).first else { return XCTFail("expected .prompt") }
     }
 
     func testPromptWithdrawnWhenCallEndsUnanswered() {
         var d = MeetingDetector(mode: .prompt)
         _ = d.micClientsChanged([zoom], at: at(0))
-        guard case .prompt? = d.tick(at: at(5), calendar: nil).first else { return XCTFail() }
+        guard case .prompt? = d.tick(at: at(5), calendar: nil).first else { return XCTFail("expected .prompt") }
         XCTAssertEqual(d.micClientsChanged([], at: at(20)), [.withdrawPrompt])
     }
 
@@ -106,7 +106,7 @@ final class MeetingDetectorTests: XCTestCase {
         _ = d.tick(at: at(5), calendar: nil)
         d.userAcceptedPrompt()
         _ = d.micClientsChanged([], at: at(50))
-        guard case .stop? = d.tick(at: at(111), calendar: nil).first else { return XCTFail() }
+        guard case .stop? = d.tick(at: at(111), calendar: nil).first else { return XCTFail("expected .stop") }
     }
 
     func testStoppingEarlyDoesNotRepromptSameCall() {
@@ -134,5 +134,13 @@ final class MeetingDetectorTests: XCTestCase {
 
     func testDetectedMeetingTitleFallback() {
         XCTAssertEqual(DetectedMeeting(app: nil, calendar: nil).suggestedTitle, "Untitled meeting")
+    }
+
+    func testNormalizeHelperBundleIds() {
+        XCTAssertEqual(MeetingDetector.normalizeBundleId("com.google.Chrome.helper"), "com.google.Chrome")
+        XCTAssertEqual(MeetingDetector.normalizeBundleId("com.google.Chrome.helper.Renderer"), "com.google.Chrome")
+        XCTAssertEqual(MeetingDetector.normalizeBundleId("com.microsoft.teams2.helper"), "com.microsoft.teams2")
+        XCTAssertEqual(MeetingDetector.normalizeBundleId("com.apple.WebKit.GPU"), "com.apple.Safari")
+        XCTAssertEqual(MeetingDetector.normalizeBundleId("us.zoom.xos"), "us.zoom.xos")
     }
 }

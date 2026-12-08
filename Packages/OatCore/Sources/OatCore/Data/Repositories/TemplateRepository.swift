@@ -90,13 +90,15 @@ public struct TemplateRepository: Sendable {
     public static let defaultRecipes: [Template] = [
         Template(
             name: "Follow-up email",
-            systemPrompt: "Write a short, friendly follow-up email to the other attendees that recaps decisions and next steps with owners. No preamble.",
+            systemPrompt: "Write a short, friendly follow-up email to the other attendees that recaps decisions "
+                + "and next steps with owners. No preamble.",
             kind: .recipe,
             isBuiltIn: true
         ),
         Template(
             name: "Action items",
-            systemPrompt: "List every action item from this meeting as a checklist: '- [ ] owner: task (due date if mentioned)'. Only include things someone committed to.",
+            systemPrompt: "List every action item from this meeting as a checklist: "
+                + "'- [ ] owner: task (due date if mentioned)'. Only include things someone committed to.",
             kind: .recipe,
             isBuiltIn: true
         ),
@@ -114,7 +116,8 @@ public struct TemplateRepository: Sendable {
         ),
         Template(
             name: "Coach me",
-            systemPrompt: "Act as a meeting coach. Based on my side of the transcript (Me), give three specific things I did well and three I could improve, with quotes.",
+            systemPrompt: "Act as a meeting coach. Based on my side of the transcript (Me), give three specific "
+                + "things I did well and three I could improve, with quotes.",
             kind: .recipe,
             isBuiltIn: true
         )

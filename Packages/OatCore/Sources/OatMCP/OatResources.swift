@@ -9,7 +9,8 @@ import OatCore
 enum OatResources {
     static let templates: [Resource.Template] = [
         Resource.Template(uriTemplate: "oat://meetings/{id}", name: "meeting",
-                          title: "Meeting", description: "A meeting's notes and transcript as Markdown.", mimeType: "text/markdown"),
+                          title: "Meeting", description: "A meeting's notes and transcript as Markdown.",
+                          mimeType: "text/markdown"),
         Resource.Template(uriTemplate: "oat://meetings/{id}/notes", name: "meeting-notes",
                           title: "Meeting notes", description: "Enhanced and raw notes.", mimeType: "text/markdown"),
         Resource.Template(uriTemplate: "oat://meetings/{id}/transcript", name: "meeting-transcript",
@@ -38,9 +39,10 @@ extension OatMCPService {
         let meetings = try MeetingLibrary(database: database).list(MeetingFilter(limit: 50))
         let formatter = ISO8601DateFormatter()
         return ListResources.Result(resources: meetings.map { m in
-            Resource(name: m.title, uri: "oat://meetings/\(m.id)",
-                     description: "\(formatter.string(from: m.startedAt))\(m.attendees.isEmpty ? "" : " with " + m.attendees.map(\.name).joined(separator: ", "))",
-                     mimeType: "text/markdown")
+            let with = m.attendees.isEmpty ? "" : " with " + m.attendees.map(\.name).joined(separator: ", ")
+            return Resource(name: m.title, uri: "oat://meetings/\(m.id)",
+                            description: "\(formatter.string(from: m.startedAt))\(with)",
+                            mimeType: "text/markdown")
         })
     }
 
@@ -60,7 +62,8 @@ extension OatMCPService {
         let mime: String
         switch part {
         case .all:
-            text = MeetingMarkdown.render(meeting: meeting, attendees: attendees, rawNotes: raw, enhancedNotes: enhanced, segments: segments)
+            text = MeetingMarkdown.render(meeting: meeting, attendees: attendees, rawNotes: raw,
+                                          enhancedNotes: enhanced, segments: segments)
             mime = "text/markdown"
         case .notes:
             text = MeetingMarkdown.render(meeting: meeting, attendees: attendees, rawNotes: raw, enhancedNotes: enhanced,
@@ -110,7 +113,9 @@ extension OatMCPService {
                 throw MCPError.invalidParams("prep_for_meeting needs a person.")
             }
             let meetings = try MeetingLibrary(database: database).list(MeetingFilter(attendee: person, limit: 10))
-            let list = meetings.map { "- id \($0.id): \($0.title) (\(ISO8601DateFormatter().string(from: $0.startedAt)))" }.joined(separator: "\n")
+            let iso = ISO8601DateFormatter()
+            let list = meetings.map { "- id \($0.id): \($0.title) (\(iso.string(from: $0.startedAt)))" }
+                .joined(separator: "\n")
             return GetPrompt.Result(description: "Prep for \(person)", messages: [
                 .user(.text(text: """
                 I'm about to meet \(person). Using Oat's get_meeting and get_transcript tools on the \

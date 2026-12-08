@@ -20,6 +20,52 @@ jobs:
       - name: SwiftLint
         run: swiftlint lint --strict
 
+  package-macos:
+    name: OatCore, MCP server & CLI (macOS)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the package
+        working-directory: Packages/OatCore
+        run: swift test
+
+      - name: Build oat-mcp and oatctl
+        working-directory: Packages/OatCore
+        run: swift build
+
+      - name: End-to-end (MCP client over stdio, integrations)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet "mcp==2.3.0"
+          .venv/bin/python scripts/e2e_mcp.py --bin Packages/OatCore/.build/debug
+          .venv/bin/python scripts/e2e_outputs.py --bin Packages/OatCore/.build/debug
+
+  package-linux:
+    name: OatCore, MCP server & CLI (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install SQLite and Python
+        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev python3 python3-venv
+
+      - name: Test the package
+        working-directory: Packages/OatCore
+        run: swift test
+
+      - name: Build oat-mcp and oatctl
+        working-directory: Packages/OatCore
+        run: swift build
+
+      - name: End-to-end (MCP client over stdio, integrations)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet "mcp==2.3.0"
+          .venv/bin/python scripts/e2e_mcp.py --bin Packages/OatCore/.build/debug
+          .venv/bin/python scripts/e2e_outputs.py --bin Packages/OatCore/.build/debug
+
   build-and-test:
     name: Build & Test
     runs-on: macos-15
@@ -59,25 +105,39 @@ jobs:
           # SwiftUI views, the app entry point, and AppEnvironment (requires
           # DI refactor for error-path coverage) are excluded from the requirement.
           EXCLUDE = {
-              # App entry point + environment wiring
+              # App entry point, environment wiring and menu bar
               'OatApp.swift',
               'AppEnvironment.swift',
+              'MenuBarView.swift',
               # SwiftUI views (require UI tests)
               'ContentView.swift',
               'MeetingDetailView.swift',
+              'InsightsView.swift',
               'MeetingRow.swift',
               'SettingsView.swift',
               'TranscriptView.swift',
               'AskAIView.swift',
-              # Hardware / model / system-dependent services
-              'LiveAudioCaptureService.swift',
+              'PeopleView.swift',
+              'MeetingPromptPanel.swift',
+              # Hardware / model / OS-permission dependent (mic, screen
+              # capture, Core Audio process list, EventKit, WhisperKit models)
+              'AudioRecorder.swift',
+              'MicActivityMonitor.swift',
               'WhisperTranscriber.swift',
               'CalendarService.swift',
               'NLEmbedder.swift',
-              # Streaming + async state machines (hard to unit-test)
-              'ClaudeChatEngine.swift',
+              # Recording lifecycle: drives the recorder, detector and model;
+              # its logic lives in OatCore (MeetingDetector, LiveChunker,
+              # MeetingProcessor), which has its own tests.
+              'RecordingCoordinator.swift',
+              'LiveTranscriptFeed.swift',
+              # AVFoundation codecs: tested, but encoder-failure branches
+              # can't be triggered
+              'AudioPostProcessing.swift',
+              # On-device models (macOS 26 + Apple Intelligence)
               'AppleChatEngine.swift',
-              'ChatEngineFactory.swift',
+              'AppleNoteEngine.swift',
+              # Async UI state
               'ChatViewModel.swift',
               # UI coordination (NSSavePanel, NSApp)
               'ExportCoordinator.swift',
@@ -85,19 +145,25 @@ jobs:
 
           data = json.load(open('coverage.json'))
           failed = []
+          checked = 0
           for target in data.get('targets', []):
               tname = target.get('name', '')
-              # Only check the app target, not the test bundle.
-              if not tname.startswith('Oat') or 'Test' in tname:
+              # Only the app target: OatCore has its own test job.
+              if tname not in ('Oat', 'Oat.app'):
                   continue
               for f in target.get('files', []):
                   fname = os.path.basename(f.get('path', f.get('name', '')))
                   if fname in EXCLUDE:
                       continue
+                  checked += 1
                   cov = f.get('lineCoverage', 0)
                   if cov < 1.0:
                       failed.append(f'{fname}: {cov:.1%}')
 
+          if checked == 0:
+              print('No app files were checked; is the target name right?')
+              print([t.get('name') for t in data.get('targets', [])])
+              sys.exit(1)
           if failed:
               print('Files below 100% coverage:')
               for x in failed:

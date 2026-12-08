@@ -73,8 +73,10 @@ public struct OatMCPService: Sendable {
 
     // MARK: - Tools
 
-    /// Runs a tool. Errors come back as `isError` results (not protocol
-    /// errors), so the calling model can read them and correct itself.
+    // Runs a tool: a dispatch over the tool names. Errors come back as
+    // `isError` results (not protocol errors), so the calling model can read
+    // them and correct itself.
+    // swiftlint:disable:next cyclomatic_complexity
     public func call(name: String, arguments: [String: Value]) async -> CallTool.Result {
         do {
             let args = Arguments(arguments)
@@ -151,7 +153,9 @@ struct Arguments {
         guard let value = values[key] else { return nil }
         switch value {
         case .bool(let b): return b
-        case .string(let s): return ["true", "1", "yes"].contains(s.lowercased()) ? true : (["false", "0", "no"].contains(s.lowercased()) ? false : nil)
+        case .string(let s):
+            if ["true", "1", "yes"].contains(s.lowercased()) { return true }
+            return ["false", "0", "no"].contains(s.lowercased()) ? false : nil
         case .int(let i): return i != 0
         default: return nil
         }

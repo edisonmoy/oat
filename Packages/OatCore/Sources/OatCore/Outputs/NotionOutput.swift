@@ -18,7 +18,8 @@ public struct NotionOutput: OutputTarget {
 
     public static let apiVersion = "2022-06-28"
 
-    public init(token: String, parent: String, baseURL: URL = URL(string: "https://api.notion.com")!, session: URLSession = .shared) {
+    public init(token: String, parent: String,
+                baseURL: URL = URL(string: "https://api.notion.com")!, session: URLSession = .shared) {
         self.token = token
         self.parent = parent
         self.baseURL = baseURL
@@ -115,13 +116,16 @@ public struct NotionOutput: OutputTarget {
         // The id is the last 32 hex characters (URLs put the title first).
         guard hex.count >= 32 else { return nil }
         let id = String(hex.suffix(32))
-        let parts = [id.prefix(8), id.dropFirst(8).prefix(4), id.dropFirst(12).prefix(4), id.dropFirst(16).prefix(4), id.dropFirst(20)]
+        let parts = [id.prefix(8), id.dropFirst(8).prefix(4), id.dropFirst(12).prefix(4),
+                     id.dropFirst(16).prefix(4), id.dropFirst(20)]
         return parts.map(String.init).joined(separator: "-")
     }
 }
 
 /// Converts the Markdown Oat produces into Notion blocks.
 public enum NotionBlocks {
+    // A line-by-line Markdown scanner: one branch per block type.
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
     public static func from(markdown: String) -> [[String: Any]] {
         var blocks: [[String: Any]] = []
         var inCode = false
@@ -138,8 +142,9 @@ public enum NotionBlocks {
             let line = String(raw)
             if line.hasPrefix("```") {
                 if inCode {
+                    let text = richText(code.joined(separator: "\n"), parseBold: false)
                     blocks.append(["object": "block", "type": "code",
-                                   "code": ["rich_text": richText(code.joined(separator: "\n"), parseBold: false), "language": "plain text"]])
+                                   "code": ["rich_text": text, "language": "plain text"]])
                     code.removeAll()
                 } else {
                     flushParagraph()
@@ -158,9 +163,10 @@ public enum NotionBlocks {
             } else if trimmed.hasPrefix("- [ ] ") || trimmed.hasPrefix("- [x] ") || trimmed.hasPrefix("- [X] ") {
                 flushParagraph()
                 var todo = block("to_do", text: String(trimmed.dropFirst(6)))
-                var inner = todo["to_do"] as! [String: Any]
-                inner["checked"] = !trimmed.hasPrefix("- [ ] ")
-                todo["to_do"] = inner
+                if var inner = todo["to_do"] as? [String: Any] {
+                    inner["checked"] = !trimmed.hasPrefix("- [ ] ")
+                    todo["to_do"] = inner
+                }
                 blocks.append(todo)
             } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("• ") {
                 flushParagraph()

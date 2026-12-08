@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import OatCore
 @testable import Oat
 
 final class ExportServiceTests: XCTestCase {

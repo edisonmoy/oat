@@ -39,7 +39,8 @@ public struct MeetingSnapshot: Codable, Sendable, Equatable {
 
     func transcriptRecords(meetingId: Int64) -> [TranscriptSegmentRecord] {
         transcript.map {
-            TranscriptSegmentRecord(meetingId: meetingId, speaker: $0.speaker, startTime: $0.start, endTime: $0.end, text: $0.text)
+            TranscriptSegmentRecord(meetingId: meetingId, speaker: $0.speaker, startTime: $0.start,
+                                    endTime: $0.end, text: $0.text)
         }
     }
 
@@ -81,6 +82,7 @@ public struct MeetingSnapshot: Codable, Sendable, Equatable {
     /// Inserts or replaces the meeting with this snapshot's `uid`. Used by the
     /// cloud service and by import. Returns the local meeting id.
     @discardableResult
+    // swiftlint:disable:next function_body_length
     public func upsert(into database: AppDatabase) throws -> Int64 {
         try database.dbWriter.write { db in
             var meeting = try Meeting.filter(Column("uid") == uid).fetchOne(db)
@@ -115,7 +117,8 @@ public struct MeetingSnapshot: Codable, Sendable, Equatable {
             var raw = Note(meetingId: id, kind: Note.Kind.raw.rawValue, contentMarkdown: rawNotes, updatedAt: updatedAt ?? Date())
             try raw.insert(db)
             if let enhancedNotes {
-                var enhanced = Note(meetingId: id, kind: Note.Kind.enhanced.rawValue, contentMarkdown: enhancedNotes, updatedAt: updatedAt ?? Date())
+                var enhanced = Note(meetingId: id, kind: Note.Kind.enhanced.rawValue,
+                                    contentMarkdown: enhancedNotes, updatedAt: updatedAt ?? Date())
                 try enhanced.insert(db)
             }
 

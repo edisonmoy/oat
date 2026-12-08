@@ -1,4 +1,5 @@
 import Foundation
+import OatCore
 import Security
 
 /// Minimal Keychain wrapper for secrets like the Anthropic API key, so they're
@@ -34,5 +35,16 @@ enum KeychainStore {
             return nil
         }
         return String(data: data, encoding: .utf8)
+    }
+}
+
+extension KeychainStore {
+    /// Every credential Oat uses, read fresh (they can change in Settings).
+    static func secrets() -> OatSecrets {
+        OatSecrets { get($0.rawValue) }
+    }
+
+    static func set(_ value: String?, for key: OatSecrets.Key) {
+        set(value, for: key.rawValue)
     }
 }

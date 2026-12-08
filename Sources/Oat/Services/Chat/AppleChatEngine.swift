@@ -1,4 +1,5 @@
 import Foundation
+import OatCore
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -12,16 +13,21 @@ struct AppleChatEngine: ChatEngine {
     ) async throws -> AsyncThrowingStream<String, Error> {
         #if canImport(FoundationModels)
         if #available(macOS 26, *) {
-            let system = context.isEmpty
-                ? "You are a meeting-notes assistant."
-                : "You are a meeting-notes assistant.\n\nContext:\n\(context)"
-            let session = LanguageModelSession(instructions: system)
+            let session = LanguageModelSession(instructions: ChatPrompt.system(context: context))
             let stream = session.streamResponse(to: question)
             return AsyncThrowingStream { continuation in
                 Task {
                     do {
+                        // Each element is the whole answer so far: yield only what's new.
+                        var previous = ""
                         for try await partial in stream {
-                            continuation.yield(partial.content)
+                            let text = partial.content
+                            if text.hasPrefix(previous) {
+                                continuation.yield(String(text.dropFirst(previous.count)))
+                            } else {
+                                continuation.yield(text)
+                            }
+                            previous = text
                         }
                         continuation.finish()
                     } catch {

@@ -129,6 +129,40 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(try OutputLogRepository(database: database).forMeeting(id).count, 1)
     }
 
+    func testResumedRecordingAppendsAfterEarlierPart() async throws {
+        let id = try makeRecordedMeeting()
+        let options: MeetingProcessor.Options = {
+            var o = MeetingProcessor.Options()
+            o.compressAudio = false
+            return o
+        }()
+        _ = await processor(options: options).process(meetingId: id)
+        let first = try TranscriptRepository(database: database).forMeeting(id)
+        XCTAssertEqual(first.count, 3)
+
+        // Second part, started 10 minutes after the first.
+        let firstStart = try RecordingRepository(database: database).forMeeting(id).first!.startedAt
+        let dir = OatPaths.recordingsDirectory(root: root).appendingPathComponent("\(id)/part2")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(count: 10).write(to: dir.appendingPathComponent("mic.caf"))
+        _ = try RecordingRepository(database: database).create(
+            meetingId: id, micPath: "\(id)/part2/mic.caf", systemPath: nil, startedAt: firstStart.addingTimeInterval(600))
+        try MeetingRepository(database: database).setStatus(id, .recording)
+
+        let part = FakeTranscriber(mic: [TranscriptSegment(speaker: "", start: 2, end: 5, text: "Picking up where we left off.")], system: [])
+        let report = await processor(transcriber: part, options: options).process(meetingId: id)
+        XCTAssertEqual(report.status, .ready, report.error ?? "")
+        var segments = try TranscriptRepository(database: database).forMeeting(id)
+        XCTAssertEqual(segments.count, 4)
+        XCTAssertEqual(Array(segments.prefix(3)).map(\.text), first.map(\.text))
+        XCTAssertEqual(segments.last?.startTime, 602)
+
+        // Running the same part again doesn't duplicate it.
+        _ = await processor(transcriber: part, options: options).process(meetingId: id)
+        segments = try TranscriptRepository(database: database).forMeeting(id)
+        XCTAssertEqual(segments.count, 4)
+    }
+
     func testTranscriptionFailureKeepsAudioAndMarksFailed() async throws {
         let id = try makeRecordedMeeting()
         let failing = FakeTranscriber(mic: [], system: [], failure: NSError(domain: "whisper", code: 7, userInfo: [NSLocalizedDescriptionKey: "model crashed"]))
@@ -264,5 +298,61 @@ final class MigrationTests: XCTestCase {
     func testLegacySandboxRoot() {
         XCTAssertEqual(OatPaths.legacySandboxRoot(home: URL(fileURLWithPath: "/Users/a")).path,
                        "/Users/a/Library/Containers/com.oat.Oat/Data/Library/Application Support/Oat")
+    }
+}
+
+final class SettingsTests: XCTestCase {
+    func testDefaultsAndRoundTrip() throws {
+        let s = OatSettings()
+        XCTAssertEqual(s.detectionMode, .prompt)
+        XCTAssertEqual(s.claudeModel, "claude-opus-5-5")
+        let data = try JSONEncoder().encode(s)
+        XCTAssertEqual(try JSONDecoder().decode(OatSettings.self, from: data), s)
+    }
+
+    func testOldOrPartialJSONKeepsDefaults() throws {
+        let s = try JSONDecoder().decode(OatSettings.self, from: Data(#"{"keepAudio":false,"detectionMode":"bogus"}"#.utf8))
+        XCTAssertFalse(s.keepAudio)
+        XCTAssertEqual(s.detectionMode, .prompt)
+        XCTAssertTrue(s.compressAudio)
+    }
+
+    func testOutputTargetsNeedBothSettingAndSecret() {
+        var s = OatSettings()
+        XCTAssertTrue(s.outputTargets(secrets: OatSecrets()).isEmpty)
+        s.markdownFolder = "  "
+        s.slackEnabled = true
+        s.notionParent = "abc"
+        s.webhookURL = "https://example.com/hook"
+        // Slack and Notion need their secrets; blank folder is ignored.
+        XCTAssertEqual(s.outputTargets(secrets: OatSecrets()).map(\.id), ["webhook"])
+        s.markdownFolder = "~/Notes"
+        let all = s.outputTargets(secrets: OatSecrets(slackWebhook: "https://hooks.slack.com/x", notionToken: "secret"))
+        XCTAssertEqual(all.map(\.id), ["markdown", "slack", "notion", "webhook"])
+        XCTAssertFalse((all[0] as? MarkdownFolderOutput)?.directory.path.contains("~") ?? true)
+    }
+
+    func testSyncClientNeedsServerAndToken() throws {
+        let db = try AppDatabase.inMemory()
+        var s = OatSettings()
+        s.cloudServer = "https://oat.example.com"
+        XCTAssertNil(s.syncClient(secrets: OatSecrets(), database: db))
+        XCTAssertNotNil(s.syncClient(secrets: OatSecrets(cloudToken: "t"), database: db))
+    }
+
+    func testProcessorOptionsFollowSettings() {
+        var s = OatSettings()
+        s.autoEnhance = false
+        s.keepAudio = false
+        let o = MeetingProcessor.Options(settings: s)
+        XCTAssertFalse(o.enhance)
+        XCTAssertFalse(o.keepAudio)
+        XCTAssertTrue(o.pushOutputs)
+    }
+
+    func testSecretsLookup() {
+        let secrets = OatSecrets { $0 == .notionToken ? "n" : nil }
+        XCTAssertEqual(secrets.notionToken, "n")
+        XCTAssertNil(secrets.anthropicKey)
     }
 }

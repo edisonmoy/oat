@@ -1,11 +1,13 @@
 import Foundation
+import OatCore
 
 enum ChatEngineFactory {
-    static func make(privacyMode: Bool, provider: EnhancementProvider) -> ChatEngine {
-        if privacyMode || provider == .local {
+    static func make(provider: EnhancementProvider, secrets: OatSecrets, model: String) -> any ChatEngine {
+        switch provider {
+        case .local:
             return AppleChatEngine()
+        case .cloud:
+            return ClaudeChatEngine(client: ClaudeClient(apiKey: secrets.anthropicKey ?? "", model: model))
         }
-        let key = KeychainStore.get(NoteEngineFactory.apiKeyKeychainKey) ?? ""
-        return ClaudeChatEngine(apiKey: key)
     }
 }

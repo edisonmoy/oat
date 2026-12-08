@@ -242,6 +242,19 @@ public struct MeetingDetector: Sendable {
         return nil
     }
 
+    /// Maps the process CoreAudio reports to the app the user knows: browser
+    /// and Electron helpers ("com.google.Chrome.helper", "….helper.Renderer")
+    /// and WebKit's media processes (Safari) report their own bundle ids.
+    public static func normalizeBundleId(_ id: String) -> String {
+        if id.hasPrefix("com.apple.WebKit.") { return "com.apple.Safari" }
+        var result = id
+        let suffixes = [".helper.renderer", ".helper.gpu", ".helper.plugin", ".helper", ".framework.alerts"]
+        if let suffix = suffixes.first(where: { result.lowercased().hasSuffix($0) }) {
+            result = String(result.dropLast(suffix.count))
+        }
+        return result
+    }
+
     /// True if `text` (an event's location, URL or notes) contains a call link.
     public static func containsVideoLink(_ text: String?) -> Bool {
         guard let text = text?.lowercased() else { return false }

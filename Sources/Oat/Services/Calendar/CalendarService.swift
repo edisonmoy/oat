@@ -1,53 +1,72 @@
 import EventKit
 import Foundation
+import OatCore
 
-/// Wraps EventKit to surface upcoming calendar events so the user can
-/// start a meeting note directly from their calendar. (PLAN.md Phase 5)
+/// Calendar access through EventKit: upcoming events for the sidebar, and
+/// the event happening now, which titles a detected meeting and tells the
+/// detector whether a browser using the mic is in a video call.
 ///
-/// Authorization is requested lazily on first use. The app declares the
-/// `NSCalendarsUsageDescription` key in Info.plist (via project.yml) and
-/// the `com.apple.security.personal-information.calendars` entitlement.
-final class CalendarService {
+/// Access is asked for on first use (`NSCalendarsFullAccessUsageDescription`).
+final class CalendarService: @unchecked Sendable {
     private let store = EKEventStore()
 
-    // MARK: - Authorization
-
-    /// Returns `true` if the user has already granted calendar access.
     var isAuthorized: Bool {
         EKEventStore.authorizationStatus(for: .event) == .fullAccess
     }
 
-    /// Requests full calendar access. Returns whether access was granted.
     @discardableResult
     func requestAccess() async throws -> Bool {
         try await store.requestFullAccessToEvents()
     }
 
-    // MARK: - Fetching events
-
-    /// Upcoming calendar events within the next `days` days, sorted by start time.
+    /// Timed (not all-day) events starting in the next `days` days, soonest first.
     func upcomingEvents(days: Int = 7) -> [EKEvent] {
         guard isAuthorized else { return [] }
         let now = Date()
         guard let end = Calendar.current.date(byAdding: .day, value: days, to: now) else { return [] }
-        let predicate = store.predicateForEvents(withStart: now, end: end, calendars: nil)
-        return store.events(matching: predicate).sorted { $0.startDate < $1.startDate }
+        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-15 * 60), end: end, calendars: nil)
+        return store.events(matching: predicate)
+            .filter { !$0.isAllDay && $0.endDate > now }
+            .sorted { $0.startDate < $1.startDate }
     }
 
-    // MARK: - Conversion helpers
+    func event(withIdentifier id: String) -> EKEvent? {
+        guard isAuthorized else { return nil }
+        return store.event(withIdentifier: id)
+    }
 
-    /// Builds a list of `Attendee` models from an `EKEvent`'s participant list.
-    func attendees(from event: EKEvent) -> [Attendee] {
+    /// The timed event in progress now (from 5 minutes before its start),
+    /// preferring one with a video link.
+    func currentContext(at now: Date = Date()) -> CalendarContext? {
+        guard isAuthorized else { return nil }
+        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-12 * 3600),
+                                                 end: now.addingTimeInterval(3600), calendars: nil)
+        let candidates = store.events(matching: predicate).filter {
+            !$0.isAllDay && $0.startDate.addingTimeInterval(-5 * 60) <= now && $0.endDate > now
+        }
+        let contexts = candidates.map(Self.context(for:))
+        return contexts.first(where: \.hasVideoLink) ?? contexts.first
+    }
+
+    static func context(for event: EKEvent) -> CalendarContext {
+        let title: String = event.title ?? ""
+        let text = [event.location, event.notes, event.url?.absoluteString].compactMap { $0 }.joined(separator: "\n")
+        return CalendarContext(
+            eventId: event.eventIdentifier ?? event.calendarItemIdentifier,
+            title: title.isEmpty ? "Untitled meeting" : title,
+            start: event.startDate, end: event.endDate,
+            hasVideoLink: MeetingDetector.containsVideoLink(text),
+            attendees: attendees(from: event).map { PersonRef(name: $0.name, email: $0.email) })
+    }
+
+    /// Attendees with a name or email. `meetingId` is set by the caller.
+    static func attendees(from event: EKEvent) -> [Attendee] {
         (event.attendees ?? []).compactMap { participant in
-            guard let name = participant.name, !name.isEmpty else { return nil }
-            return Attendee(
-                id: nil,
-                meetingId: 0,   // caller sets the real meetingId before inserting
-                name: name,
-                email: participant.url.absoluteString.hasPrefix("mailto:")
-                    ? String(participant.url.absoluteString.dropFirst("mailto:".count))
-                    : nil
-            )
+            let url = participant.url.absoluteString
+            let email = url.lowercased().hasPrefix("mailto:") ? String(url.dropFirst("mailto:".count)) : nil
+            let name = participant.name?.trimmingCharacters(in: .whitespaces)
+            guard let display = (name?.isEmpty == false ? name : email) else { return nil }
+            return Attendee(meetingId: 0, name: display, email: email)
         }
     }
 }

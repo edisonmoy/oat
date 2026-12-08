@@ -1,0 +1,136 @@
+import OatCore
+import SwiftUI
+
+/// The menu bar icon: a waveform, red while recording.
+struct MenuBarLabel: View {
+    @ObservedObject var coordinator: RecordingCoordinator
+
+    var body: some View {
+        if coordinator.isRecording {
+            Image(systemName: "record.circle.fill")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.red, .primary)
+        } else {
+            Image(systemName: coordinator.processing.isEmpty ? "waveform" : "waveform.badge.ellipsis")
+        }
+    }
+}
+
+/// The menu bar panel: start/stop, what's happening now, recent meetings.
+/// Everything day-to-day works from here without opening the main window.
+struct MenuBarView: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var coordinator: RecordingCoordinator
+    @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let active = coordinator.active {
+                recordingSection(active)
+            } else {
+                Button {
+                    Task { await coordinator.start() }
+                } label: {
+                    Label("Start recording", systemImage: "record.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                if let upcoming = env.calendarService.currentContext() {
+                    Text("Now: \(upcoming.title)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let error = coordinator.lastError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+
+            Divider()
+            Text("Recent").font(.caption).foregroundStyle(.secondary)
+            ForEach(env.meetings.prefix(5)) { meeting in
+                Button {
+                    open(meeting.id)
+                } label: {
+                    HStack {
+                        Text(meeting.title).lineLimit(1)
+                        Spacer()
+                        StatusBadge(status: meeting.meetingStatus)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+
+            Divider()
+            Picker("When a call starts", selection: $settings.settings.detectionMode) {
+                Text("Do nothing").tag(DetectionMode.off)
+                Text("Ask me").tag(DetectionMode.prompt)
+                Text("Record automatically").tag(DetectionMode.automatic)
+            }
+            .onChange(of: settings.settings.detectionMode) { _, _ in coordinator.settingsChanged() }
+
+            HStack {
+                Button("Open Oat") { open(nil) }
+                Spacer()
+                SettingsLink { Text("Settings…") }
+                Button("Quit") { NSApp.terminate(nil) }
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+    }
+
+    @ViewBuilder
+    private func recordingSection(_ active: RecordingCoordinator.ActiveRecording) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Circle().fill(.red).frame(width: 8, height: 8)
+                Text(active.title).font(.headline).lineLimit(1)
+            }
+            TimelineView(.periodic(from: active.startedAt, by: 1)) { context in
+                Text(Duration.seconds(context.date.timeIntervalSince(active.startedAt)),
+                     format: .time(pattern: .hourMinuteSecond))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            AudioLevelView(micLevel: coordinator.micLevel, systemLevel: coordinator.systemLevel)
+            if let warning = coordinator.systemAudioWarning {
+                Text(warning).font(.caption2).foregroundStyle(.orange)
+            }
+            if let last = coordinator.liveSegments.last {
+                Text(last.text).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Stop") { Task { await coordinator.stop() } }
+                    .keyboardShortcut(.defaultAction)
+                Button("Open notes") { open(active.meetingId) }
+            }
+        }
+    }
+
+    private func open(_ meetingId: Int64?) {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+        if let meetingId { env.pendingSelection = meetingId }
+    }
+}
+
+/// Small coloured label for a meeting that isn't simply "ready".
+struct StatusBadge: View {
+    let status: MeetingStatus
+
+    var body: some View {
+        switch status {
+        case .recording:
+            Label("Recording", systemImage: "record.circle").labelStyle(.iconOnly).foregroundStyle(.red)
+        case .processing:
+            ProgressView().controlSize(.mini)
+        case .failed:
+            Label("Failed", systemImage: "exclamationmark.triangle.fill").labelStyle(.iconOnly).foregroundStyle(.orange)
+        case .ready:
+            EmptyView()
+        }
+    }
+}

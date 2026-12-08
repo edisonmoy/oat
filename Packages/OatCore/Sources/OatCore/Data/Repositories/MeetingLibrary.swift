@@ -212,6 +212,7 @@ public struct MeetingLibrary: Sendable {
                 SELECT a.name AS name, lower(a.email) AS email, m.id AS meetingId, m.startedAt AS startedAt
                 FROM attendee a JOIN meeting m ON m.id = a.meetingId
                 """)
+            // swiftlint:disable:next large_tuple
             var byKey: [String: (name: String, email: String?, meetings: Set<Int64>, last: Date)] = [:]
             for row in rows {
                 let name: String = row["name"]
@@ -275,13 +276,14 @@ public struct MeetingLibrary: Sendable {
         let meetings = try Meeting.filter(ids.contains(Column("id"))).fetchAll(db)
         let byId = Dictionary(uniqueKeysWithValues: meetings.compactMap { m in m.id.map { ($0, m) } })
         let folders = Dictionary(uniqueKeysWithValues: try Folder.fetchAll(db).compactMap { f in f.id.map { ($0, f.name) } })
-        let attendees = Dictionary(grouping: try Attendee.filter(ids.contains(Column("meetingId"))).order(Column("name")).fetchAll(db),
-                                   by: \.meetingId)
+        let attendeeRows = try Attendee.filter(ids.contains(Column("meetingId"))).order(Column("name")).fetchAll(db)
+        let attendees = Dictionary(grouping: attendeeRows, by: \.meetingId)
         let withTranscript = Set(try Int64.fetchAll(db, sql:
             "SELECT DISTINCT meetingId FROM transcriptSegment WHERE meetingId IN (\(placeholders(ids.count)))",
             arguments: StatementArguments(ids)))
         let withEnhanced = Set(try Int64.fetchAll(db, sql:
-            "SELECT meetingId FROM note WHERE kind = 'enhanced' AND length(contentMarkdown) > 0 AND meetingId IN (\(placeholders(ids.count)))",
+            "SELECT meetingId FROM note WHERE kind = 'enhanced' AND length(contentMarkdown) > 0 "
+                + "AND meetingId IN (\(placeholders(ids.count)))",
             arguments: StatementArguments(ids)))
         let withRecording = Set(try Int64.fetchAll(db, sql:
             "SELECT DISTINCT meetingId FROM recording WHERE meetingId IN (\(placeholders(ids.count)))",

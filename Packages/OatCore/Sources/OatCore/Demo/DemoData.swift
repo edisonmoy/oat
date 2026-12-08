@@ -37,7 +37,8 @@ public enum DemoData {
                                         endTime: line.1 + max(2, Double(line.2.split(separator: " ").count) * 0.4), text: line.2)
             }
             try transcripts.replaceAll(meetingId: id, segments: segments)
-            try insights.save(InsightAnalyzer.analyze(meetingId: id, segments: segments, rawNotes: demo.raw, enhancedNotes: demo.enhanced))
+            try insights.save(InsightAnalyzer.analyze(meetingId: id, segments: segments,
+                                                      rawNotes: demo.raw, enhancedNotes: demo.enhanced))
 
             if let root {
                 // A tiny silent WAV per track so get_recording has real files to point at.
@@ -46,7 +47,8 @@ public enum DemoData {
                 for name in ["mic.wav", "system.wav"] {
                     try silentWAV(seconds: 1).write(to: dir.appendingPathComponent(name))
                 }
-                let rec = try recordings.create(meetingId: id, micPath: "\(id)/mic.wav", systemPath: "\(id)/system.wav", startedAt: start)
+                let rec = try recordings.create(meetingId: id, micPath: "\(id)/mic.wav",
+                                                systemPath: "\(id)/system.wav", startedAt: start)
                 try recordings.updateDuration(rec.id!, duration: end.timeIntervalSince(start))
                 try recordings.updateSize(rec.id!, sizeBytes: 2 * Int64(silentWAV(seconds: 1).count))
             }
@@ -75,7 +77,7 @@ public enum DemoData {
         let attendees: [(String, String?)]
         let raw: String
         let enhanced: String
-        let lines: [(String, Double, String)]
+        let lines: [(String, Double, String)] // swiftlint:disable:this large_tuple
     }
 
     static let samples: [Sample] = [
@@ -102,8 +104,10 @@ public enum DemoData {
             """,
             lines: [
                 ("me", 2, "Thanks for making time. Can you walk me through how your team handles onboarding today?"),
-                ("them", 9, "Sure. We have about forty reps and onboarding takes roughly three weeks before someone is productive."),
-                ("them", 18, "The biggest problem is our CRM sync. It breaks every week and reps re-enter their notes by hand, which is frustrating."),
+                ("them", 9, "Sure. We have about forty reps and onboarding takes roughly three weeks "
+                    + "before someone is productive."),
+                ("them", 18, "The biggest problem is our CRM sync. It breaks every week and reps re-enter "
+                    + "their notes by hand, which is frustrating."),
                 ("me", 30, "That sounds painful. How do managers review call quality right now?"),
                 ("them", 36, "Honestly they can't. They listen to maybe one call a month."),
                 ("me", 44, "Would a two-week pilot with one team be useful to test this?"),

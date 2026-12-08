@@ -15,7 +15,8 @@ public struct OutputLog: Codable, Identifiable, Hashable, Sendable, FetchableRec
 
     public static let databaseTableName = "outputLog"
 
-    public init(id: Int64? = nil, meetingId: Int64, target: String, status: Status, url: String? = nil, detail: String? = nil, createdAt: Date = Date()) {
+    public init(id: Int64? = nil, meetingId: Int64, target: String, status: Status,
+                url: String? = nil, detail: String? = nil, createdAt: Date = Date()) {
         self.id = id
         self.meetingId = meetingId
         self.target = target

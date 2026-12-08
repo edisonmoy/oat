@@ -1,137 +1,9 @@
 import Foundation
+import GRDB
 import MCP
 import OatCore
 
 enum OatTools {
-    // MARK: - Definitions
-
-    static let readOnly = Tool.Annotations(readOnlyHint: true)
-
-    static func schema(_ properties: [String: Value], required: [String] = []) -> Value {
-        var object: [String: Value] = ["type": "object", "properties": .object(properties), "additionalProperties": false]
-        if !required.isEmpty { object["required"] = .array(required.map { .string($0) }) }
-        return .object(object)
-    }
-
-    static func prop(_ type: String, _ description: String, enumValues: [String]? = nil, minimum: Int? = nil, maximum: Int? = nil) -> Value {
-        var object: [String: Value] = ["type": .string(type), "description": .string(description)]
-        if let enumValues { object["enum"] = .array(enumValues.map { .string($0) }) }
-        if let minimum { object["minimum"] = .int(minimum) }
-        if let maximum { object["maximum"] = .int(maximum) }
-        return .object(object)
-    }
-
-    static let idProp = prop("integer", "Meeting id from list_meetings or search_meetings.")
-    static let fromProp = prop("string", "Only meetings that started at or after this time (ISO 8601 or YYYY-MM-DD).")
-    static let toProp = prop("string", "Only meetings that started before this time (ISO 8601 or YYYY-MM-DD).")
-
-    static let definitions: [Tool] = [
-        Tool(
-            name: "list_meetings",
-            title: "List meetings",
-            description: "List meetings, newest first, with title, time, duration, attendees, folder and what's available (transcript, enhanced notes, recording). Filter by date range, folder, attendee, company, sentiment or open action items.",
-            inputSchema: schema([
-                "from": fromProp,
-                "to": toProp,
-                "folder": prop("string", "Folder name."),
-                "attendee": prop("string", "Part of an attendee's name or email."),
-                "company": prop("string", "Attendee email domain, e.g. acme.com."),
-                "status": prop("string", "Meeting state.", enumValues: MeetingStatus.allCases.map(\.rawValue)),
-                "sentiment_below": prop("number", "Only meetings with sentiment under this value (-1 to 1)."),
-                "sentiment_above": prop("number", "Only meetings with sentiment over this value (-1 to 1)."),
-                "has_open_action_items": prop("boolean", "Only meetings with (true) or without (false) open action items."),
-                "limit": prop("integer", "Max results (default 20).", minimum: 1, maximum: 200),
-                "offset": prop("integer", "Skip this many results, for paging.", minimum: 0)
-            ]),
-            annotations: readOnly
-        ),
-        Tool(
-            name: "get_meeting",
-            title: "Get meeting",
-            description: "One meeting's details: attendees, the user's raw notes, the AI-enhanced notes, template, insights (talk time, sentiment, action items, topics) and where it was shared. Doesn't include the transcript; use get_transcript.",
-            inputSchema: schema(["id": idProp], required: ["id"]),
-            annotations: readOnly
-        ),
-        Tool(
-            name: "get_transcript",
-            title: "Get transcript",
-            description: "What was said in a meeting, as \"[mm:ss] Me: …\" / \"[mm:ss] Them: …\" lines (Me is the user's mic, Them is everyone else). Long transcripts come in pages: if the result has next_from_seconds, call again with from_seconds set to it.",
-            inputSchema: schema([
-                "id": idProp,
-                "speaker": prop("string", "Only lines from this speaker.", enumValues: ["me", "them"]),
-                "from_seconds": prop("number", "Start at this many seconds into the meeting."),
-                "to_seconds": prop("number", "Stop at this many seconds into the meeting."),
-                "format": prop("string", "text (default) or segments (JSON with start/end times).", enumValues: ["text", "segments"]),
-                "max_chars": prop("integer", "Page size in characters (default 40000).", minimum: 200, maximum: 200_000)
-            ], required: ["id"]),
-            annotations: readOnly
-        ),
-        Tool(
-            name: "search_meetings",
-            title: "Search meetings",
-            description: "Search titles, notes and transcripts. Returns matching meetings with snippets and, for transcript hits, the time and speaker. mode=keyword matches words exactly; semantic matches meaning (on-device embeddings, macOS only); hybrid (default) does both.",
-            inputSchema: schema([
-                "query": prop("string", "What to look for."),
-                "mode": prop("string", "Search mode.", enumValues: ["hybrid", "keyword", "semantic"]),
-                "from": fromProp,
-                "to": toProp,
-                "limit": prop("integer", "Max meetings (default 10).", minimum: 1, maximum: 50)
-            ], required: ["query"]),
-            annotations: readOnly
-        ),
-        Tool(
-            name: "get_recording",
-            title: "Get recording",
-            description: "Where a meeting's audio is on disk: file paths for the mic (the user) and system (everyone else) tracks, duration, format and size. Audio is never returned inline.",
-            inputSchema: schema(["id": idProp], required: ["id"]),
-            annotations: readOnly
-        ),
-        Tool(
-            name: "list_folders",
-            title: "List folders",
-            description: "The user's meeting folders with how many meetings each holds.",
-            inputSchema: schema([:]),
-            annotations: readOnly
-        ),
-        Tool(
-            name: "list_people",
-            title: "List people",
-            description: "People the user has met with (from calendar attendees), most frequent first, with email, company domain, meeting count and when they last met.",
-            inputSchema: schema([
-                "query": prop("string", "Part of a name or email."),
-                "limit": prop("integer", "Max results (default 50).", minimum: 1, maximum: 500)
-            ]),
-            annotations: readOnly
-        ),
-        Tool(
-            name: "list_companies",
-            title: "List companies",
-            description: "Companies (attendee email domains, personal email providers excluded) the user has met with, with people and meeting counts.",
-            inputSchema: schema(["limit": prop("integer", "Max results (default 50).", minimum: 1, maximum: 500)]),
-            annotations: readOnly
-        ),
-        Tool(
-            name: "get_insights",
-            title: "Get insights",
-            description: "A meeting's analysis: talk time for the user vs. others, sentiment (-1 to 1 with a label), action items with owners, and topics.",
-            inputSchema: schema(["id": idProp], required: ["id"]),
-            annotations: readOnly
-        ),
-        Tool(
-            name: "list_action_items",
-            title: "List action items",
-            description: "Action items across meetings, newest meetings first, with owner and the meeting they came from.",
-            inputSchema: schema([
-                "from": fromProp,
-                "to": toProp,
-                "owner": prop("string", "Part of the owner's name."),
-                "include_done": prop("boolean", "Include completed items (default false)."),
-                "limit": prop("integer", "Max meetings to scan (default 50).", minimum: 1, maximum: 200)
-            ]),
-            annotations: readOnly
-        )
-    ]
-
     // MARK: - Results
 
     /// snake_case JSON with ISO 8601 dates, the convention MCP tools use.
@@ -181,14 +53,16 @@ enum OatTools {
         )
         if let status = args.string("status") {
             guard let parsed = MeetingStatus(rawValue: status) else {
-                throw OatError.invalidArgument("status must be one of \(MeetingStatus.allCases.map(\.rawValue).joined(separator: ", ")).")
+                let allowed = MeetingStatus.allCases.map(\.rawValue).joined(separator: ", ")
+                throw OatError.invalidArgument("status must be one of \(allowed).")
             }
             filter.status = parsed
         }
         if let folderName = args.string("folder") {
             guard let folder = try FolderRepository(database: s.database).named(folderName) else {
                 let names = try FolderRepository(database: s.database).all().map(\.name)
-                throw OatError.notFound("folder \"\(folderName)\". Folders: \(names.isEmpty ? "none" : names.joined(separator: ", "))")
+                let list = names.isEmpty ? "none" : names.joined(separator: ", ")
+                throw OatError.notFound("folder \"\(folderName)\". Folders: \(list)")
             }
             filter.folderId = folder.id
         }
@@ -251,13 +125,15 @@ enum OatTools {
             let note = meeting.meetingStatus == .recording || meeting.meetingStatus == .processing
                 ? "No transcript yet: the meeting is still \(meeting.status)."
                 : "This meeting has no transcript."
-            return try result(TranscriptPage(meetingId: id, title: meeting.title, format: format, text: format == "text" ? "" : nil,
-                                             segments: format == "segments" ? [] : nil, lineCount: 0, truncated: false,
-                                             nextFromSeconds: nil), summary: note)
+            let empty = TranscriptPage(meetingId: id, title: meeting.title, format: format,
+                                       text: format == "text" ? "" : nil, segments: format == "segments" ? [] : nil,
+                                       lineCount: 0, truncated: false, nextFromSeconds: nil)
+            return try result(empty, summary: note)
         }
         if format == "segments" {
-            return try result(TranscriptPage(meetingId: id, title: meeting.title, format: format, text: nil, segments: page,
-                                             lineCount: page.count, truncated: truncated, nextFromSeconds: next))
+            return try result(TranscriptPage(meetingId: id, title: meeting.title, format: format, text: nil,
+                                             segments: page, lineCount: page.count, truncated: truncated,
+                                             nextFromSeconds: next))
         }
         let text = page.map { "[\(TranscriptFormatter.timestamp($0.start))] \(Speaker.displayName($0.speaker)): \($0.text)" }
             .joined(separator: "\n")
@@ -266,8 +142,9 @@ enum OatTools {
             meetingId: id, title: meeting.title, format: format, text: text, segments: nil,
             lineCount: page.count, truncated: truncated, nextFromSeconds: next))
         var content: [Tool.Content] = [.text(text: "# \(meeting.title)\n\n" + text, annotations: nil, _meta: nil)]
-        if truncated {
-            content.append(.text(text: "(Transcript continues. Call get_transcript again with from_seconds=\(next!).)", annotations: nil, _meta: nil))
+        if let next {
+            let more = "(Transcript continues. Call get_transcript again with from_seconds=\(next).)"
+            content.append(.text(text: more, annotations: nil, _meta: nil))
         }
         let structured = try JSONDecoder().decode(Value.self, from: data)
         return CallTool.Result(content: content, structuredContent: Optional(structured), isError: false)
@@ -275,20 +152,32 @@ enum OatTools {
 
     // MARK: - search_meetings
 
+    struct SearchMatch: Encodable {
+        let source: String
+        let snippet: String
+        let atSeconds: Double?
+        let speaker: String?
+        enum CodingKeys: String, CodingKey { case source, snippet, atSeconds = "at_seconds", speaker }
+    }
+
     struct SearchHit: Encodable {
         let meetingId: Int64
         let title: String
         let startedAt: Date
-        let matches: [Match]
+        let matches: [SearchMatch]
         let score: Double
-        struct Match: Encodable {
-            let source: String
-            let snippet: String
-            let atSeconds: Double?
-            let speaker: String?
-            enum CodingKeys: String, CodingKey { case source, snippet, atSeconds = "at_seconds", speaker }
-        }
         enum CodingKeys: String, CodingKey { case meetingId = "meeting_id", title, startedAt = "started_at", matches, score }
+    }
+
+    /// Scores and up to five snippets per meeting, accumulated across search modes.
+    struct SearchTally {
+        var scores: [Int64: Double] = [:]
+        var matches: [Int64: [SearchMatch]] = [:]
+
+        mutating func add(_ meetingId: Int64, score: Double, match: SearchMatch) {
+            scores[meetingId, default: 0] += score
+            if (matches[meetingId]?.count ?? 0) < 5 { matches[meetingId, default: []].append(match) }
+        }
     }
 
     struct SearchResults: Encodable {
@@ -311,62 +200,65 @@ enum OatTools {
         let from = try args.date("from")
         let to = try args.date("to")
 
-        var scores: [Int64: Double] = [:]
-        var matches: [Int64: [SearchHit.Match]] = [:]
-        if mode != "semantic" {
-            for hit in try SearchRepository(database: s.database).hits(query, limit: 200) {
-                // bm25 is negative-is-better; turn it into a positive score.
-                scores[hit.meetingId, default: 0] += 1 + min(10, -hit.rank)
-                if (matches[hit.meetingId]?.count ?? 0) < 5 {
-                    matches[hit.meetingId, default: []].append(.init(source: hit.source.rawValue, snippet: hit.snippet, atSeconds: hit.time, speaker: hit.speaker))
-                }
-            }
-        }
         let semanticAvailable = !s.embedder.embed("test").isEmpty
-        if mode != "keyword", semanticAvailable {
-            let repo = SemanticSearchRepository(database: s.database, embedder: s.embedder)
-            for match in try repo.search(query, topK: 50) where match.score > 0.3 {
-                scores[match.meetingId, default: 0] += Double(match.score) * 5
-                if (matches[match.meetingId]?.count ?? 0) < 5 {
-                    let snippet = match.chunkText.count > 240 ? String(match.chunkText.prefix(240)) + "…" : match.chunkText
-                    matches[match.meetingId, default: []].append(.init(source: "semantic", snippet: snippet, atSeconds: nil, speaker: nil))
-                }
-            }
-        }
         if mode == "semantic" && !semanticAvailable {
-            throw OatError.invalidArgument("Semantic search isn't available here (no on-device embedding model). Use mode=keyword.")
+            throw OatError.invalidArgument(
+                "Semantic search isn't available here (no on-device embedding model). Use mode=keyword.")
         }
+        var tally = SearchTally()
+        if mode != "semantic" { try addKeywordHits(query, s, to: &tally) }
+        if mode != "keyword", semanticAvailable { try addSemanticHits(query, s, to: &tally) }
 
         let meetingRepo = MeetingRepository(database: s.database)
         var hits: [SearchHit] = []
-        for (id, score) in scores {
+        for (id, score) in tally.scores {
             guard let meeting = try meetingRepo.find(id) else { continue }
             if let from, meeting.startedAt < from { continue }
             if let to, meeting.startedAt >= to { continue }
             hits.append(SearchHit(meetingId: id, title: meeting.title, startedAt: meeting.startedAt,
-                                  matches: matches[id] ?? [], score: (score * 100).rounded() / 100))
+                                  matches: tally.matches[id] ?? [], score: (score * 100).rounded() / 100))
         }
         hits.sort { ($0.score, $0.startedAt) > ($1.score, $1.startedAt) }
-        let results = SearchResults(query: query, mode: mode, semanticAvailable: semanticAvailable, results: Array(hits.prefix(limit)))
+        let results = SearchResults(query: query, mode: mode, semanticAvailable: semanticAvailable,
+                                    results: Array(hits.prefix(limit)))
         return try result(results, summary: hits.isEmpty ? "No meetings matched \"\(query)\"." : nil)
+    }
+
+    static func addKeywordHits(_ query: String, _ s: OatMCPService, to tally: inout SearchTally) throws {
+        for hit in try SearchRepository(database: s.database).hits(query, limit: 200) {
+            // bm25 is negative-is-better; turn it into a positive score.
+            tally.add(hit.meetingId, score: 1 + min(10, -hit.rank),
+                      match: SearchMatch(source: hit.source.rawValue, snippet: hit.snippet,
+                                         atSeconds: hit.time, speaker: hit.speaker))
+        }
+    }
+
+    static func addSemanticHits(_ query: String, _ s: OatMCPService, to tally: inout SearchTally) throws {
+        let repo = SemanticSearchRepository(database: s.database, embedder: s.embedder)
+        for match in try repo.search(query, topK: 50) where match.score > 0.3 {
+            let snippet = match.chunkText.count > 240 ? String(match.chunkText.prefix(240)) + "…" : match.chunkText
+            tally.add(match.meetingId, score: Double(match.score) * 5,
+                      match: SearchMatch(source: "semantic", snippet: snippet, atSeconds: nil, speaker: nil))
+        }
     }
 
     // MARK: - get_recording
 
+    struct RecordingTrack: Encodable {
+        let speaker: String
+        let path: String
+        let exists: Bool
+        let format: String
+        let sizeBytes: Int64?
+        enum CodingKeys: String, CodingKey { case speaker, path, exists, format, sizeBytes = "size_bytes" }
+    }
+
     struct RecordingInfo: Encodable {
-        struct Track: Encodable {
-            let speaker: String
-            let path: String
-            let exists: Bool
-            let format: String
-            let sizeBytes: Int64?
-            enum CodingKeys: String, CodingKey { case speaker, path, exists, format, sizeBytes = "size_bytes" }
-        }
         let meetingId: Int64
         let startedAt: Date
         let durationSeconds: Double?
         let compressed: Bool
-        let tracks: [Track]
+        let tracks: [RecordingTrack]
         enum CodingKeys: String, CodingKey {
             case meetingId = "meeting_id", startedAt = "started_at", durationSeconds = "duration_seconds", compressed, tracks
         }
@@ -383,7 +275,7 @@ enum OatTools {
             return try result("recordings", [RecordingInfo](), summary: "Meeting \(id) has no recording.")
         }
         let infos = recordings.map { rec -> RecordingInfo in
-            var tracks: [RecordingInfo.Track] = []
+            var tracks: [RecordingTrack] = []
             for (speaker, stored) in [(Speaker.me, rec.micPath), (Speaker.them, rec.systemPath)] {
                 guard let stored else { continue }
                 let url = OatPaths.resolveRecordingPath(stored, root: root)
@@ -415,11 +307,13 @@ enum OatTools {
     }
 
     static func listPeople(_ s: OatMCPService, _ args: Arguments) throws -> CallTool.Result {
-        try result("people", try MeetingLibrary(database: s.database).people(matching: args.string("query"), limit: min(500, max(1, args.int("limit") ?? 50))))
+        let limit = min(500, max(1, args.int("limit") ?? 50))
+        return try result("people", try MeetingLibrary(database: s.database).people(matching: args.string("query"), limit: limit))
     }
 
     static func listCompanies(_ s: OatMCPService, _ args: Arguments) throws -> CallTool.Result {
-        try result("companies", try MeetingLibrary(database: s.database).companies(limit: min(500, max(1, args.int("limit") ?? 50))))
+        let limit = min(500, max(1, args.int("limit") ?? 50))
+        return try result("companies", try MeetingLibrary(database: s.database).companies(limit: limit))
     }
 
     // MARK: - Insights
@@ -428,7 +322,8 @@ enum OatTools {
         let id = try s.meetingId(args)
         guard try MeetingRepository(database: s.database).find(id) != nil else { throw OatError.notFound("meeting \(id)") }
         guard let insight = try InsightRepository(database: s.database).forMeeting(id) else {
-            return try result([String: String](), summary: "No insights for meeting \(id) yet (they're computed after the meeting is processed).")
+            return try result([String: String](),
+                              summary: "No insights for meeting \(id) yet (they're computed after the meeting is processed).")
         }
         return try result(InsightSummary(insight))
     }
@@ -441,7 +336,8 @@ enum OatTools {
         let meetingTitle: String
         let meetingStartedAt: Date
         enum CodingKeys: String, CodingKey {
-            case text, owner, done, meetingId = "meeting_id", meetingTitle = "meeting_title", meetingStartedAt = "meeting_started_at"
+            case text, owner, done, meetingId = "meeting_id", meetingTitle = "meeting_title"
+            case meetingStartedAt = "meeting_started_at"
         }
     }
 
@@ -465,8 +361,6 @@ enum OatTools {
         return try result("action_items", rows, summary: rows.isEmpty ? "No matching action items." : nil)
     }
 }
-
-import GRDB
 
 extension OatTools.FolderInfo {
     static func rows(_ db: Database) throws -> [OatTools.FolderInfo] {

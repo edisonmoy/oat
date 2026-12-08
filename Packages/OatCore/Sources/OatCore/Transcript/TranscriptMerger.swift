@@ -73,6 +73,8 @@ public struct TranscriptMerger: Sendable {
         self.options = options
     }
 
+    // One pass in documented stages (drift anchors, realign, echo removal, interleave).
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
     public func merge(mic: [TranscriptSegment], system: [TranscriptSegment]) -> Result {
         let mic = mic.sorted { $0.start < $1.start }
         var system = system.sorted { $0.start < $1.start }
@@ -82,7 +84,8 @@ public struct TranscriptMerger: Sendable {
             if mic.isEmpty, !system.isEmpty {
                 warnings.append("Your microphone produced no speech, so every line is labeled Them.")
             } else if system.isEmpty, !mic.isEmpty {
-                warnings.append("System audio produced no speech, so every line is labeled Me. If others spoke, check the Screen & System Audio Recording permission.")
+                warnings.append("System audio produced no speech, so every line is labeled Me. "
+                                + "If others spoke, check the Screen & System Audio Recording permission.")
             }
             return Result(segments: mic + system, droppedEchoes: 0, maxRealignment: 0, warnings: warnings)
         }
@@ -112,7 +115,8 @@ public struct TranscriptMerger: Sendable {
             for (i, a) in mic.enumerated() {
                 if a.start > b.end + options.echoSlack { break }
                 if a.end < b.start - options.echoSlack { continue }
-                guard containment(micWords[i], sysWordsAligned[j], minWords: options.echoMinWords) >= options.echoSimilarity else {
+                let overlap = containment(micWords[i], sysWordsAligned[j], minWords: options.echoMinWords)
+                guard overlap >= options.echoSimilarity else {
                     continue
                 }
                 let micEnergy = a.relativeEnergy ?? 1
@@ -129,10 +133,12 @@ public struct TranscriptMerger: Sendable {
             + system.enumerated().filter { !dropSys.contains($0.offset) }.map(\.element)
         let dropped = dropMic.count + dropSys.count
         if dropped > 0 {
-            warnings.append("Removed \(dropped) echoed segment\(dropped == 1 ? "" : "s") heard on both channels. Speaker labels may be imperfect where the echo was strong.")
+            warnings.append("Removed \(dropped) echoed segment\(dropped == 1 ? "" : "s") heard on both channels. "
+                            + "Speaker labels may be imperfect where the echo was strong.")
         }
         if maxRealign > 10 {
-            warnings.append("System audio drifted up to \(Int(maxRealign)) s from the mic; timestamps were realigned using matching text.")
+            warnings.append("System audio drifted up to \(Int(maxRealign)) s from the mic; "
+                            + "timestamps were realigned using matching text.")
         }
         return Result(
             segments: kept.sorted { ($0.start, $0.speaker) < ($1.start, $1.speaker) },

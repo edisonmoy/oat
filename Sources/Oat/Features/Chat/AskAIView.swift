@@ -1,3 +1,4 @@
+import OatCore
 import SwiftUI
 
 struct AskAIView: View {
@@ -39,6 +40,22 @@ struct AskAIView: View {
                 }
             }
 
+            if !viewModel.recipes.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(viewModel.recipes) { recipe in
+                            Button(recipe.name) { viewModel.run(recipe) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .help(recipe.systemPrompt)
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 6)
+                }
+                .disabled(viewModel.isStreaming)
+            }
+
             if let err = viewModel.error {
                 Text(err).font(.caption).foregroundStyle(.red).padding(.horizontal)
             }
@@ -46,7 +63,7 @@ struct AskAIView: View {
             Divider()
 
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Ask about these meetings…", text: $input, axis: .vertical)
+                TextField(placeholder, text: $input, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
                     .focused($focused)
@@ -64,6 +81,11 @@ struct AskAIView: View {
         }
         .frame(width: 480, height: 600)
         .onAppear { focused = true }
+    }
+
+    private var placeholder: String {
+        if case .meeting = viewModel.scope { return "Ask about this meeting…" }
+        return "Ask about your meetings…"
     }
 
     private var scopeTitle: String {

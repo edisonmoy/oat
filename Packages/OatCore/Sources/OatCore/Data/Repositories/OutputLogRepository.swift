@@ -28,7 +28,8 @@ public struct OutputLogRepository: Sendable {
     public func lastSuccess(meetingId: Int64, target: String) throws -> OutputLog? {
         try database.dbWriter.read { db in
             try OutputLog
-                .filter(Column("meetingId") == meetingId && Column("target") == target && Column("status") == OutputLog.Status.ok.rawValue)
+                .filter(Column("meetingId") == meetingId && Column("target") == target)
+                .filter(Column("status") == OutputLog.Status.ok.rawValue)
                 .order(Column("createdAt").desc, Column("id").desc)
                 .fetchOne(db)
         }

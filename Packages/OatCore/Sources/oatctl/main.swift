@@ -40,7 +40,9 @@ func flag(_ name: String) -> Bool {
 }
 
 let dbOption = take("--db")
-let root = dbOption.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).deletingLastPathComponent() } ?? OatPaths.root()
+let root = dbOption.map {
+    URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).deletingLastPathComponent()
+} ?? OatPaths.root()
 let dbURL = dbOption.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) } ?? OatPaths.databaseURL(root: root)
 
 guard let command = args.first else {
@@ -87,7 +89,8 @@ case "list":
     formatter.dateFormat = "yyyy-MM-dd HH:mm"
     for m in list {
         let flags = [m.hasTranscript ? "T" : "-", m.hasEnhancedNotes ? "N" : "-", m.hasRecording ? "A" : "-"].joined()
-        print("\(String(m.id).padding(toLength: 5, withPad: " ", startingAt: 0)) \(formatter.string(from: m.startedAt))  \(flags)  \(m.title)")
+        let idColumn = String(m.id).padding(toLength: 5, withPad: " ", startingAt: 0)
+        print("\(idColumn) \(formatter.string(from: m.startedAt))  \(flags)  \(m.title)")
     }
 
 case "show":
@@ -119,7 +122,8 @@ case "analyze":
         let enhanced = try? notes.enhancedNote(for: id)?.contentMarkdown
         let insight = InsightAnalyzer.analyze(meetingId: id, segments: segments, rawNotes: raw, enhancedNotes: enhanced)
         do { try InsightRepository(database: db).save(insight) } catch { fail("\(error)") }
-        print("\(id): sentiment \(String(format: "%.2f", insight.sentiment)) (\(insight.sentimentLabel)), \(insight.openActionItems) open action items")
+        let score = String(format: "%.2f", insight.sentiment)
+        print("\(id): sentiment \(score) (\(insight.sentimentLabel)), \(insight.openActionItems) open action items")
     }
 
 case "push":
@@ -132,12 +136,14 @@ case "push":
     if let url = take("--webhook").flatMap(URL.init(string:)) { targets.append(WebhookOutput(url: url, bearerToken: token)) }
     if let parent = take("--notion") {
         let base = take("--notion-api").flatMap(URL.init(string:)) ?? URL(string: "https://api.notion.com")!
-        targets.append(NotionOutput(token: ProcessInfo.processInfo.environment["NOTION_TOKEN"] ?? "", parent: parent, baseURL: base))
+        let token = ProcessInfo.processInfo.environment["NOTION_TOKEN"] ?? ""
+        targets.append(NotionOutput(token: token, parent: parent, baseURL: base))
     }
     guard !targets.isEmpty else { fail("push needs --markdown, --slack, --webhook or --notion") }
     do {
         let snapshot = try MeetingSnapshot.load(meetingId: id, from: db)
-        let results = await OutputDispatcher(targets: targets, log: OutputLogRepository(database: db)).push(meetingId: id, snapshot: snapshot)
+        let dispatcher = OutputDispatcher(targets: targets, log: OutputLogRepository(database: db))
+        let results = await dispatcher.push(meetingId: id, snapshot: snapshot)
         var failed = false
         for r in results {
             print("\(r.target): \(r.status)\(r.url.map { " → \($0)" } ?? "")\(r.detail.map { " (\($0))" } ?? "")")

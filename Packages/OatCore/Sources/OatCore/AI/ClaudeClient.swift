@@ -64,7 +64,8 @@ public struct ClaudeClient: Sendable {
 
     /// One request, whole reply. Returns the text blocks joined.
     public func complete(system: String, messages: [Message], maxTokens: Int = 16_000) async throws -> String {
-        let (data, response) = try await session.data(for: request(system: system, messages: messages, maxTokens: maxTokens, stream: false))
+        let urlRequest = try request(system: system, messages: messages, maxTokens: maxTokens, stream: false)
+        let (data, response) = try await session.data(for: urlRequest)
         try Self.check(response, body: data)
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         if reply.stopReason == "refusal" { throw NoteEngineError.refused(reply.stopDetails?.explanation) }
@@ -72,14 +73,15 @@ public struct ClaudeClient: Sendable {
     }
 
     /// Streams text as it's written.
-    public func stream(system: String, messages: [Message], maxTokens: Int = 16_000) async throws -> AsyncThrowingStream<String, Error> {
+    public func stream(system: String, messages: [Message],
+                       maxTokens: Int = 16_000) async throws -> AsyncThrowingStream<String, Error> {
         let request = try request(system: system, messages: messages, maxTokens: maxTokens, stream: true)
         #if canImport(FoundationNetworking)
         // Linux Foundation has no incremental bytes API: read the whole body,
         // then replay it through the same parser.
         let (data, response) = try await session.data(for: request)
         try Self.check(response, body: data)
-        let lines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+        let lines = (String(bytes: data, encoding: .utf8) ?? "").components(separatedBy: "\n")
         return Self.events(from: AsyncThrowingStream { continuation in
             for line in lines { continuation.yield(line) }
             continuation.finish()
@@ -185,7 +187,8 @@ public struct ClaudeClient: Sendable {
                 data.append(String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces))
                 // URLSession's line reader drops blank separators, so treat each
                 // complete JSON payload as its own event.
-                if let event = data.last, event.hasPrefix("{"), (try? JSONSerialization.jsonObject(with: Data(event.utf8))) != nil {
+                if let event = data.last, event.hasPrefix("{"),
+                   (try? JSONSerialization.jsonObject(with: Data(event.utf8))) != nil {
                     return flush()
                 }
             }
@@ -205,7 +208,8 @@ public struct ClaudeClient: Sendable {
                       let text = delta["text"] as? String else { return [] }
                 return [.text(text)]
             case "message_delta":
-                guard let delta = object["delta"] as? [String: Any], delta["stop_reason"] as? String == "refusal" else { return [] }
+                guard let delta = object["delta"] as? [String: Any],
+                      delta["stop_reason"] as? String == "refusal" else { return [] }
                 let details = delta["stop_details"] as? [String: Any] ?? object["stop_details"] as? [String: Any]
                 return [.refusal(details?["explanation"] as? String)]
             case "error":

@@ -81,7 +81,10 @@ public enum InsightAnalyzer {
         return max(-1, min(1, average * confidence))
     }
 
-    static let negators: Set<String> = ["not", "no", "never", "don't", "doesn't", "didn't", "isn't", "wasn't", "aren't", "won't", "can't", "cannot", "hardly", "without"]
+    static let negators: Set<String> = [
+        "not", "no", "never", "don't", "doesn't", "didn't", "isn't", "wasn't", "aren't", "won't",
+        "can't", "cannot", "hardly", "without"
+    ]
 
     static let lexicon: [String: Double] = {
         var map: [String: Double] = [:]
@@ -119,7 +122,9 @@ public enum InsightAnalyzer {
         var underActionHeading = false
         for rawLine in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("#") || (line.hasPrefix("**") && line.hasSuffix("**")) || (line.hasSuffix(":") && !line.hasPrefix("-") && !line.hasPrefix("*")) {
+            let isBoldLine = line.hasPrefix("**") && line.hasSuffix("**")
+            let isLabel = line.hasSuffix(":") && !line.hasPrefix("-") && !line.hasPrefix("*")
+            if line.hasPrefix("#") || isBoldLine || isLabel {
                 let heading = line.trimmingCharacters(in: CharacterSet(charactersIn: "#*: ")).lowercased()
                 underActionHeading = actionHeadings.contains { heading.hasPrefix($0) }
                 continue

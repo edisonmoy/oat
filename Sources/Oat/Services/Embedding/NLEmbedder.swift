@@ -1,3 +1,4 @@
+import OatCore
 import NaturalLanguage
 
 /// On-device sentence embeddings via Apple's Natural Language framework.

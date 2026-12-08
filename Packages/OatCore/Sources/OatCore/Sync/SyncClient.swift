@@ -68,13 +68,15 @@ public struct SyncClient: Sendable {
         guard let uid = try MeetingRepository(database: database).find(meetingId)?.uid else {
             throw OatError.notFound("meeting \(meetingId)")
         }
-        let (data, _) = try await HTTP.send(authorized(url: meetingURL(uid).appendingPathComponent("share"), method: "POST"), session: session)
+        let request = authorized(url: meetingURL(uid).appendingPathComponent("share"), method: "POST")
+        let (data, _) = try await HTTP.send(request, session: session)
         struct Response: Decodable { let url: URL }
         return try JSONDecoder().decode(Response.self, from: data).url
     }
 
     public func unshare(uid: String) async throws {
-        _ = try await HTTP.send(authorized(url: meetingURL(uid).appendingPathComponent("share"), method: "DELETE"), session: session)
+        let request = authorized(url: meetingURL(uid).appendingPathComponent("share"), method: "DELETE")
+        _ = try await HTTP.send(request, session: session)
     }
 
     private func meetingURL(_ uid: String) -> URL {
