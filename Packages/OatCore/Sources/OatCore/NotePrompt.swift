@@ -36,6 +36,8 @@ public enum NoteEngineError: Error, LocalizedError {
     case invalidResponse
     case api(status: Int, message: String)
     case unavailable
+    /// Claude declined the request (safety classifier), with its explanation if any.
+    case refused(String?)
 
     public var errorDescription: String? {
         switch self {
@@ -47,6 +49,8 @@ public enum NoteEngineError: Error, LocalizedError {
             return "API error \(status): \(message)"
         case .unavailable:
             return "On-device enhancement needs macOS 26 with Apple Intelligence."
+        case .refused(let why):
+            return "Claude declined this request" + (why.map { ": \($0)" } ?? ".")
         }
     }
 }

@@ -261,6 +261,17 @@ public final class AppDatabase: @unchecked Sendable {
                 """)
         }
 
+        // Version 0.1 stored bare file names ("mic.caf") for recordings in
+        // recordings/<meetingId>/. Paths are now relative to recordings/.
+        migrator.registerMigration("v9_recording_paths") { db in
+            for column in ["micPath", "systemPath"] {
+                try db.execute(sql: """
+                    UPDATE recording SET \(column) = meetingId || '/' || \(column)
+                    WHERE \(column) IS NOT NULL AND \(column) NOT LIKE '%/%'
+                    """)
+            }
+        }
+
         return migrator
     }
 }
