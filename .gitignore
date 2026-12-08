@@ -13,7 +13,6 @@ xcuserdata/
 # Swift Package Manager
 .swiftpm/
 .build/
-Packages/
 
 # Misc
 *.moved-aside
