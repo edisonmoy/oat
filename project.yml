@@ -12,9 +12,6 @@ packages:
   GRDB:
     url: https://github.com/groue/GRDB.swift
     from: "7.0.0"
-  MCP:
-    url: https://github.com/modelcontextprotocol/swift-sdk
-    from: "0.12.0"
   WhisperKit:
     url: https://github.com/argmaxinc/WhisperKit
     from: "0.9.0"
@@ -38,31 +35,36 @@ targets:
         product: OatCore
       - package: GRDB
       - package: WhisperKit
-      - target: oat-mcp
-        embed: false
-        link: false
-      - target: oatctl
-        embed: false
-        link: false
       - sdk: NaturalLanguage.framework
       - sdk: PDFKit.framework
       - sdk: CoreAudio.framework
       - sdk: ServiceManagement.framework
     postBuildScripts:
-      # Ship the MCP server and CLI inside the app so `claude mcp add` can
-      # point at /Applications/Oat.app/Contents/MacOS/oat-mcp.
-      - name: Embed command-line tools
+      # Ship the MCP server and CLI inside the app so `claude mcp add` can point
+      # at /Applications/Oat.app/Contents/MacOS/oat-mcp. They're built by
+      # SwiftPM, not as Xcode targets: SwiftPM links executables statically,
+      # while three Xcode products sharing OatCore turn it into a dynamic
+      # framework the tools couldn't load from Contents/MacOS.
+      - name: Build and embed command-line tools
+        basedOnDependencyAnalysis: false
         script: |
-          set -e
+          set -euo pipefail
+          archs=()
+          for arch in ${ARCHS}; do archs+=(--arch "$arch"); done
+          build=(swift build -c release --package-path "${SRCROOT}/Packages/OatCore"
+                 --scratch-path "${OBJROOT}/OatCoreTools" "${archs[@]}")
+          # Xcode's build settings in the environment confuse SwiftPM.
+          run() { env -i PATH="/usr/bin:/bin:/usr/sbin:/sbin" HOME="${HOME}" DEVELOPER_DIR="${DEVELOPER_DIR}" xcrun "$@"; }
+          run "${build[@]}" --product oat-mcp
+          run "${build[@]}" --product oatctl
+          bin=$(run "${build[@]}" --show-bin-path)
           for tool in oat-mcp oatctl; do
-            cp -f "${BUILT_PRODUCTS_DIR}/${tool}" "${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/${tool}"
+            dest="${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/${tool}"
+            cp -f "${bin}/${tool}" "${dest}"
+            if [ "${CODE_SIGNING_ALLOWED:-YES}" = "YES" ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+              codesign --force --options runtime --timestamp=none --sign "${EXPANDED_CODE_SIGN_IDENTITY}" "${dest}"
+            fi
           done
-        inputFiles:
-          - $(BUILT_PRODUCTS_DIR)/oat-mcp
-          - $(BUILT_PRODUCTS_DIR)/oatctl
-        outputFiles:
-          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/oat-mcp
-          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/oatctl
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.oat.Oat
@@ -85,37 +87,6 @@ targets:
       properties:
         com.apple.security.device.audio-input: true
         com.apple.security.personal-information.calendars: true
-
-  oat-mcp:
-    type: tool
-    platform: macOS
-    sources:
-      - path: Packages/OatCore/Sources/oat-mcp
-    dependencies:
-      - package: OatCore
-        product: OatMCP
-      - package: OatCore
-        product: OatCore
-      - package: MCP
-    settings:
-      base:
-        PRODUCT_NAME: oat-mcp
-        ENABLE_HARDENED_RUNTIME: YES
-        SKIP_INSTALL: YES
-
-  oatctl:
-    type: tool
-    platform: macOS
-    sources:
-      - path: Packages/OatCore/Sources/oatctl
-    dependencies:
-      - package: OatCore
-        product: OatCore
-    settings:
-      base:
-        PRODUCT_NAME: oatctl
-        ENABLE_HARDENED_RUNTIME: YES
-        SKIP_INSTALL: YES
 
   OatTests:
     type: bundle.unit-test

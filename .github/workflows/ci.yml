@@ -141,6 +141,18 @@ jobs:
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Embedded oat-mcp and oatctl work from the app bundle
+        run: |
+          set -euo pipefail
+          dir=$(xcodebuild -showBuildSettings -scheme Oat -destination 'platform=macOS' 2>/dev/null \
+                | awk -F' = ' '/ BUILT_PRODUCTS_DIR = /{print $2; exit}')
+          bin="$dir/Oat.app/Contents/MacOS"
+          ls -l "$bin"
+          otool -L "$bin/oat-mcp"
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet "mcp==2.3.0"
+          .venv/bin/python scripts/e2e_mcp.py --bin "$bin"
+
       - name: Test with coverage
         run: |
           set -o pipefail
