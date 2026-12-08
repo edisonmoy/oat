@@ -82,10 +82,35 @@ note for the calendar invite or chat, and keep the choice with the user.
 
 ## 4. Granola parity checklist (Dec 2026)
 
-✅ done in code · 🟡 partial · ⬜ todo
+✅ built and tested · 🧪 built, needs a real call to verify · ⬜ not yet
+
+"Tested" means unit tests plus an end-to-end run with a real MCP client,
+a real HTTP server or real API shapes, on Linux and on macOS CI.
+Some things can only be tested with real calls: capture, detection,
+permissions and Whisper on real audio.
 
 | Granola feature | Oat |
 |---|---|
+| Bot-free mic + system capture | 🧪 per-recording folders, resumable processing |
+| Live transcript during the call | 🧪 trailing transcript; chunking and merge logic ✅ |
+| Rough notes + AI-enhanced notes | ✅ Claude or Apple on-device |
+| Templates | ✅ built-in + custom editor |
+| Ask-AI on a meeting / all meetings | ✅ |
+| Recipes | ✅ saved prompts, chips in chat |
+| Folders | ✅ |
+| Keyword + semantic search | ✅ (also in MCP) |
+| Calendar auto-title + attendees | ✅ EventKit; ⬜ Google/Outlook OAuth |
+| People & Companies | ✅ |
+| Meeting detection, auto-start, menu bar, login item | 🧪 detection rules ✅ |
+| Share via link | ✅ self-hosted cloud |
+| Slack / Notion / webhooks / Markdown folder | ✅ (HubSpot, Attio via webhook/Zapier) |
+| **MCP server** (local stdio + remote HTTP) | ✅ |
+| Insights: sentiment, talk time, action items | ✅ |
+| Sync across devices | 🟡 one-way upload to your server; ⬜ multi-device merge |
+| Team spaces | ⬜ |
+| iOS app | ⏭️ later |
+
+---|---|
 | Bot-free mic + system capture | 🟡 code exists, untested; fix lesson 1 |
 | Live transcript during the call | ⬜ (transcribes after stop) |
 | Rough notes + AI-enhanced notes | ✅ |
@@ -183,6 +208,9 @@ drift apart.
 ---
 
 ## 7. Order of work
+
+Steps 1 and 3–9 are built; step 2's FluidAudio spike and dogfooding a real
+call remain.
 
 1. **Get CI green**, then dogfood one real call. Fix lesson 1 (silent system audio).
 2. **Port capture/transcript lessons 2–6.** Run a FluidAudio Parakeet spike

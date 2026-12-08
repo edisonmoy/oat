@@ -8,6 +8,13 @@ This document is the build plan. It captures **what** Oat does, **how** it works
 under the hood, the **tech-stack** decisions, and a **phased roadmap** you can
 execute one slice at a time.
 
+> **Status (Dec 2026):** phases 0–7 are built, plus an MCP server and a
+> self-hosted cloud server. See [docs/NEXT.md](./docs/NEXT.md) §4 for parity
+> and the [README](./README.md) for what's verified. Two decisions differ
+> from this plan. The app is **not sandboxed**, so the MCP server that agents
+> launch can read its data folder. Cloud sync uploads to a server you run,
+> not an E2E-encrypted store.
+
 ---
 
 ## 1. What we're cloning
