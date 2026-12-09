@@ -10,6 +10,7 @@ public struct OatSettings: Codable, Equatable, Sendable {
     // App
     public var showInDock = true
     public var launchAtLogin = false
+    public var checkForUpdates = true
 
     // Notes
     public var enhancementProvider = "cloud"
@@ -45,6 +46,7 @@ public struct OatSettings: Codable, Equatable, Sendable {
         browsersAsCalls = try c.decodeIfPresent(Bool.self, forKey: .browsersAsCalls) ?? d.browsersAsCalls
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? d.showInDock
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
+        checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? d.checkForUpdates
         enhancementProvider = try c.decodeIfPresent(String.self, forKey: .enhancementProvider) ?? d.enhancementProvider
         claudeModel = try c.decodeIfPresent(String.self, forKey: .claudeModel) ?? d.claudeModel
         autoEnhance = try c.decodeIfPresent(Bool.self, forKey: .autoEnhance) ?? d.autoEnhance

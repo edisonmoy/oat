@@ -40,6 +40,7 @@ final class AppEnvironment: ObservableObject {
     let semanticSearchRepository: SemanticSearchRepository
 
     private(set) lazy var recording = RecordingCoordinator(env: self)
+    let updates = UpdateChecker()
 
     private var meetingsObservation: AnyDatabaseCancellable?
     private var foldersObservation: AnyDatabaseCancellable?

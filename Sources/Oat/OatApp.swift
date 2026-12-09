@@ -38,6 +38,7 @@ struct OatApp: App {
         MenuBarExtra {
             MenuBarView()
                 .environmentObject(env)
+                .environmentObject(env.updates)
                 .environmentObject(env.recording)
                 .environmentObject(settings)
         } label: {
@@ -77,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.applyDockPolicy(showInDock: env.settings.settings.showInDock)
         env.recording.startDetection()
         env.recording.resumeInterrupted()
+        env.updates.start { env.settings.settings.checkForUpdates }
         Task { _ = try? await env.calendarService.requestAccess() }
     }
 

@@ -1,0 +1,112 @@
+name: Release
+
+# A tag like v0.3.0 publishes Oat-0.3.0.dmg on the Releases page.
+# Other pushes build and test the same DMG and keep it as a run artifact.
+on:
+  push:
+    tags: ['v*']
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    name: Build and test the DMG
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then
+            version=${GITHUB_REF_NAME#v}
+          else
+            version=$(awk -F'"' '/MARKETING_VERSION/{print $2; exit}' project.yml)
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Building Oat $version (build $GITHUB_RUN_NUMBER)"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodegen generate
+          # Apple silicon only: on-device Whisper is too slow on Intel Macs.
+          # Ad-hoc signed ("-") until there's a Developer ID to sign with.
+          xcodebuild build -scheme Oat -configuration Release -derivedDataPath build \
+            -destination 'platform=macOS,arch=arm64' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+
+      - name: Make the DMG
+        run: |
+          mkdir dmg
+          cp -R build/Build/Products/Release/Oat.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Oat $VERSION" -srcfolder dmg -ov -format UDZO "Oat-$VERSION.dmg"
+          ls -lh "Oat-$VERSION.dmg"
+
+      - name: Test what's in the DMG
+        run: |
+          set -euo pipefail
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/oat-dmg "Oat-$VERSION.dmg"
+          app=/tmp/oat-dmg/Oat.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" | grep -qx "$VERSION"
+          for bin in Oat oat-mcp oatctl; do lipo -archs "$app/Contents/MacOS/$bin"; done
+          # The tools must not depend on frameworks outside the bundle.
+          if otool -L "$app/Contents/MacOS/oat-mcp" | grep PackageProduct; then
+            echo "oat-mcp links a framework that isn't shipped"; exit 1
+          fi
+
+          # Agents' view: the bundled MCP server passes the full client suite.
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet "mcp==2.3.0"
+          .venv/bin/python scripts/e2e_mcp.py --bin "$app/Contents/MacOS"
+
+          # The app launches from a copy in Applications, creates its data
+          # folder and stays up.
+          cp -R "$app" /Applications/
+          open -n /Applications/Oat.app
+          for _ in $(seq 1 30); do
+            [[ -f "$HOME/Library/Application Support/Oat/oat.sqlite" ]] && break
+            sleep 1
+          done
+          sleep 10
+          pgrep -x Oat > /dev/null || { echo "Oat exited after launch"; log show --last 2m --predicate 'process == "Oat"' | tail -50; exit 1; }
+          ls -l "$HOME/Library/Application Support/Oat/"
+          /Applications/Oat.app/Contents/MacOS/oatctl stats
+          pkill -x Oat
+          hdiutil detach /tmp/oat-dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Oat-${{ env.VERSION }}
+          path: Oat-${{ env.VERSION }}.dmg
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<EOF
+          ## Install
+
+          1. Download **Oat-$VERSION.dmg** below, open it and drag Oat to Applications.
+          2. Open Oat. macOS will say it can't verify the app, because this build
+             isn't signed with an Apple Developer ID yet. Click **Done**.
+          3. Open **System Settings → Privacy & Security**, scroll down and click
+             **Open Anyway** next to Oat, then confirm.
+
+          Oat lives in the menu bar. Needs an Apple silicon Mac with macOS 14 or later.
+          After an update, macOS may ask for microphone and screen-recording
+          permission again.
+
+          Connect Claude Code: \`claude mcp add oat -- /Applications/Oat.app/Contents/MacOS/oat-mcp\`
+          EOF
+          gh release create "$GITHUB_REF_NAME" "Oat-$VERSION.dmg" --title "Oat $VERSION" \
+            --notes-file notes.md --verify-tag

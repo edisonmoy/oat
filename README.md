@@ -34,6 +34,24 @@ for the build plan and Granola parity.
 - **Cloud (optional, self-hosted).** Sync meetings to your own server for
   share links and a remote MCP endpoint. Audio never leaves the Mac.
 
+## Install
+
+1. Download the latest **Oat.dmg** from
+   [Releases](https://github.com/edisonmoy/oat/releases), open it and drag
+   Oat to Applications. You need an Apple silicon Mac with macOS 14+.
+2. Open Oat. Builds aren't signed with an Apple Developer ID yet, so macOS
+   says it can't verify the app: click **Done**, then go to **System
+   Settings → Privacy & Security** and click **Open Anyway**.
+3. Oat appears in the menu bar. Allow the microphone, calendar and
+   screen & system audio recording when asked, and add your Anthropic API key
+   in **Settings → Notes & AI** (or choose Apple on-device on macOS 26).
+
+Oat checks GitHub for new releases once a day and shows a download link in
+the menu bar. You can turn this off in Settings.
+
+**Publishing a release:** push a tag, e.g. `git tag v0.3.0 && git push origin v0.3.0`.
+The Release workflow builds the DMG, tests it and attaches it to the release.
+
 ## Give your agents your meetings (MCP)
 
 `oat-mcp` ships inside the app. **Settings → Agents** shows the exact
@@ -74,7 +92,7 @@ claude mcp add --transport http oat https://oat.example.com/mcp \
   --header "Authorization: Bearer $OAT_CLOUD_TOKEN"
 ```
 
-## Build
+## Build from source
 
 You need macOS 14+, Xcode 16+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
