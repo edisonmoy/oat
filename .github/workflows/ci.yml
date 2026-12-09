@@ -32,10 +32,19 @@ jobs:
 
       - name: Test the package
         working-directory: Packages/OatCore
-        # Through a pty so output isn't lost if the test process crashes.
+        # xctest runs directly under a pty so output isn't buffered and lost if
+        # the process crashes; a crash prints its report.
         run: |
-          script -q /dev/null sh -c 'swift test; echo $? > "$RUNNER_TEMP/test-status"'
-          exit "$(cat "$RUNNER_TEMP/test-status")"
+          swift build --build-tests
+          bundle="$(swift build --show-bin-path)/OatCorePackageTests.xctest"
+          script -q /dev/null sh -c "xcrun xctest '$bundle'; echo \$? > '$RUNNER_TEMP/test-status'"
+          status=$(cat "$RUNNER_TEMP/test-status")
+          if [ "$status" != 0 ]; then
+            sleep 5
+            report=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1 || true)
+            if [ -n "$report" ]; then echo "== $report"; head -c 30000 "$report"; fi
+          fi
+          exit "$status"
 
       - name: Build oat-mcp and oatctl
         working-directory: Packages/OatCore
@@ -174,7 +183,7 @@ jobs:
         run: |
           xcrun xccov view --report --json TestResults.xcresult > coverage.json
           python3 << 'PYEOF'
-          import json, sys, os
+          import json, sys, os, subprocess
 
           # SwiftUI views, the app entry point, and AppEnvironment (requires
           # DI refactor for error-path coverage) are excluded from the requirement.
@@ -233,6 +242,14 @@ jobs:
                   cov = f.get('lineCoverage', 0)
                   if cov < 1.0:
                       failed.append(f'{fname}: {cov:.1%}')
+                      path = f.get('path', '')
+                      out = subprocess.run(['xcrun', 'xccov', 'view', '--archive', '--file', path,
+                                            'TestResults.xcresult'], capture_output=True, text=True).stdout
+                      for line in out.splitlines():
+                          # "  12: 0 ..." marks a line that never ran.
+                          parts = line.split(':', 1)
+                          if len(parts) == 2 and parts[1].strip().startswith('0'):
+                              failed.append(f'    untested line {parts[0].strip()}')
 
           if checked == 0:
               print('No app files were checked; is the target name right?')
