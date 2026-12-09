@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.applyDockPolicy(showInDock: env.settings.settings.showInDock)
         env.recording.startDetection()
         env.recording.resumeInterrupted()
-        env.updates.start { env.settings.settings.checkForUpdates }
+        env.updates.start(every: UpdateChecker.daily) { env.settings.settings.checkForUpdates }
         Task { _ = try? await env.calendarService.requestAccess() }
     }
 

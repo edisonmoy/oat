@@ -53,6 +53,10 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertNil(checker.available)
     }
 
+    func testChecksDaily() {
+        XCTAssertEqual(UpdateChecker.daily, .seconds(86_400))
+    }
+
     func testBundleVersionAndDefaultInit() async {
         XCTAssertFalse(UpdateChecker.bundleVersion.isEmpty)
         XCTAssertEqual(UpdateChecker().currentVersion, UpdateChecker.bundleVersion)

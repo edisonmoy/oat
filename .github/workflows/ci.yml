@@ -250,8 +250,11 @@ jobs:
                   if cov < 1.0:
                       failed.append(f'{fname}: {cov:.1%}')
                       path = f.get('path', '')
-                      out = subprocess.run(['xcrun', 'xccov', 'view', '--archive', '--file', path,
-                                            'TestResults.xcresult'], capture_output=True, text=True).stdout
+                      res = subprocess.run(['xcrun', 'xccov', 'view', '--archive', '--file', path,
+                                            'TestResults.xcresult'], capture_output=True, text=True)
+                      out = res.stdout
+                      if not out.strip():
+                          failed.append(f'    (xccov printed nothing for {path}: {res.stderr.strip()[:300]})')
                       for line in out.splitlines():
                           # "  12: 0 ..." marks a line that never ran.
                           parts = line.split(':', 1)

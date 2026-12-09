@@ -22,8 +22,11 @@ final class UpdateChecker: ObservableObject {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
+    /// How often the app looks for a new release.
+    static let daily: Duration = .seconds(24 * 60 * 60)
+
     /// Checks now, then every `interval`, while `enabled()` is true.
-    func start(every interval: Duration = .seconds(24 * 60 * 60), enabled: @escaping @MainActor () -> Bool) {
+    func start(every interval: Duration, enabled: @escaping @MainActor () -> Bool) {
         loop?.cancel()
         loop = Task { [weak self] in
             while !Task.isCancelled {
