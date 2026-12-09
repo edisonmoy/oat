@@ -41,10 +41,15 @@ struct MenuBarView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                if let upcoming = env.calendarService.currentContext() {
-                    Text("Now: \(upcoming.title)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                // The panel stays alive between openings, so re-match on a
+                // timer instead of once; same matching as recording uses.
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    if let event = env.calendarService.currentContext(at: context.date,
+                                                                      windowTitles: WindowTitles.all()) {
+                        Text("Now: \(event.title) · \((event.start..<event.end).formatted(date: .omitted, time: .shortened))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 

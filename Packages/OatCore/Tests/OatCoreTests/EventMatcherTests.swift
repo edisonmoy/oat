@@ -68,6 +68,17 @@ final class EventMatcherTests: XCTestCase {
         XCTAssertEqual(EventMatcher.match(calendar, at: at(-8))?.title, "DLA Standup")
     }
 
+    func testAnEventThatIsOverIsNeverNow() {
+        // The menu bar's "Now:" line after the standup ended (12:00) and
+        // before anything else is close.
+        let morning = [event("DLA Standup", -11, 4, link: "https://meet.google.com/dla-stnd-upp")]
+        XCTAssertNil(EventMatcher.match(morning, at: at(4)))
+        XCTAssertNil(EventMatcher.match(morning, at: at(90)))
+        XCTAssertNil(EventMatcher.match(calendar, at: at(200)))
+        // Once the all-hands ends, lunch is what's on.
+        XCTAssertEqual(EventMatcher.match(calendar, at: at(65))?.title, "Team Lunch")
+    }
+
     func testByTimePrefersCallsAndSkipsDeclined() {
         let events = [event("Focus time", -30, 30), event("1:1", -2, 28, link: "zoom.us/j/123456789"),
                       event("Board meeting", 0, 60, link: "zoom.us/j/987654321", declined: true)]
