@@ -4,29 +4,29 @@ import XCTest
 
 @MainActor
 final class UpdateCheckerTests: XCTestCase {
-    let release = AppRelease(version: "9.0.0", pageURL: URL(string: "https://example.com/r")!,
+    let sample = AppRelease(version: "9.0.0", pageURL: URL(string: "https://example.com/r")!,
                              downloadURL: URL(string: "https://example.com/Oat.dmg"))
 
     func testCheckNowPublishesAnUpdate() async {
-        let release = release
+        let sample = sample
         let checker = UpdateChecker(currentVersion: "0.2.0") { current in
             XCTAssertEqual(current, "0.2.0")
-            return release
+            return sample
         }
         await checker.checkNow()
-        XCTAssertEqual(checker.available, release)
+        XCTAssertEqual(checker.available, sample)
     }
 
     func testFailedCheckKeepsWhatWeKnew() async {
-        let release = release
+        let sample = sample
         let calls = Counter()
         let checker = UpdateChecker(currentVersion: "0.2.0") { _ in
-            if await calls.next() == 1 { return release }
+            if await calls.next() == 1 { return sample }
             throw URLError(.notConnectedToInternet)
         }
         await checker.checkNow()
         await checker.checkNow()
-        XCTAssertEqual(checker.available, release)
+        XCTAssertEqual(checker.available, sample)
     }
 
     func testLoopChecksOnlyWhileEnabled() async throws {
@@ -43,9 +43,11 @@ final class UpdateCheckerTests: XCTestCase {
         enabled = true
         try await Task.sleep(for: .milliseconds(150))
         checker.stop()
+        // A check that had already started may still land; give it time.
+        try await Task.sleep(for: .milliseconds(50))
         let afterStop = await calls.value
         XCTAssertGreaterThan(afterStop, 0)
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(150))
         let later = await calls.value
         XCTAssertEqual(later, afterStop, "no checks after stop()")
         XCTAssertNil(checker.available)

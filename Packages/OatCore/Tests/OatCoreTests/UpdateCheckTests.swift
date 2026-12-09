@@ -6,7 +6,7 @@ import FoundationNetworking
 import XCTest
 
 final class UpdateCheckTests: XCTestCase {
-    let release = """
+    let releaseJSON = """
     {"tag_name": "v0.3.0", "html_url": "https://github.com/edisonmoy/oat/releases/tag/v0.3.0",
      "assets": [{"name": "Oat-0.3.0.zip", "browser_download_url": "https://example.com/Oat.zip"},
                 {"name": "Oat-0.3.0.dmg", "browser_download_url": "https://example.com/Oat-0.3.0.dmg"}]}
@@ -24,7 +24,7 @@ final class UpdateCheckTests: XCTestCase {
     }
 
     func testParsePicksTheDMG() throws {
-        let parsed = try UpdateCheck.parse(Data(release.utf8))
+        let parsed = try UpdateCheck.parse(Data(releaseJSON.utf8))
         XCTAssertEqual(parsed.version, "0.3.0")
         XCTAssertEqual(parsed.pageURL.absoluteString, "https://github.com/edisonmoy/oat/releases/tag/v0.3.0")
         XCTAssertEqual(parsed.downloadURL?.absoluteString, "https://example.com/Oat-0.3.0.dmg")
@@ -44,11 +44,11 @@ final class UpdateCheckTests: XCTestCase {
     }
 
     func testUpdateOnlyWhenNewer() async throws {
-        let update = try await check(status: 200, body: release).update(from: "0.2.0")
+        let update = try await check(status: 200, body: releaseJSON).update(from: "0.2.0")
         XCTAssertEqual(update?.version, "0.3.0")
         XCTAssertEqual(seen?.url, UpdateCheck.latestReleaseURL)
         XCTAssertEqual(seen?.value(forHTTPHeaderField: "Accept"), "application/vnd.github+json")
-        let none = try await check(status: 200, body: release).update(from: "0.3.0")
+        let none = try await check(status: 200, body: releaseJSON).update(from: "0.3.0")
         XCTAssertNil(none)
     }
 
