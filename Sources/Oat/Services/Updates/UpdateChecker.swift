@@ -18,7 +18,7 @@ final class UpdateChecker: ObservableObject {
         self.latest = latest
     }
 
-    static var bundleVersion: String {
+    nonisolated static var bundleVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 

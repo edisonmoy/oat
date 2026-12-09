@@ -32,26 +32,31 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertNil(try UpdateCheck.parse(Data(noAssets.utf8)).downloadURL)
     }
 
-    func testUpdateOnlyWhenNewer() async throws {
-        var seen: URLRequest?
-        let session = MockURLProtocol.session { request in
-            seen = request
-            return (200, Data(self.release.utf8))
+    var seen: URLRequest?
+
+    /// A check answered by a canned response (same mock as ClaudeClientTests).
+    func check(status: Int, body: String) -> UpdateCheck {
+        let session = MockURLProtocol.session { [unowned self] request in
+            self.seen = request
+            return (status, Data(body.utf8))
         }
-        let check = UpdateCheck(session: session)
-        let update = try await check.update(from: "0.2.0")
+        return UpdateCheck(session: session)
+    }
+
+    func testUpdateOnlyWhenNewer() async throws {
+        let update = try await check(status: 200, body: release).update(from: "0.2.0")
         XCTAssertEqual(update?.version, "0.3.0")
         XCTAssertEqual(seen?.url, UpdateCheck.latestReleaseURL)
         XCTAssertEqual(seen?.value(forHTTPHeaderField: "Accept"), "application/vnd.github+json")
-        let none = try await check.update(from: "0.3.0")
+        let none = try await check(status: 200, body: release).update(from: "0.3.0")
         XCTAssertNil(none)
     }
 
     func testNoReleaseYetAndErrors() async throws {
-        let missing = try await UpdateCheck(session: MockURLProtocol.session { _ in (404, Data()) }).latest()
+        let missing = try await check(status: 404, body: "").latest()
         XCTAssertNil(missing)
         do {
-            _ = try await UpdateCheck(session: MockURLProtocol.session { _ in (500, Data()) }).latest()
+            _ = try await check(status: 500, body: "").latest()
             XCTFail("a 500 should throw")
         } catch {}
     }

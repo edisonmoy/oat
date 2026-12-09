@@ -7,6 +7,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     name: Lint
@@ -28,7 +32,10 @@ jobs:
 
       - name: Test the package
         working-directory: Packages/OatCore
-        run: swift test
+        # Through a pty so output isn't lost if the test process crashes.
+        run: |
+          script -q /dev/null sh -c 'swift test; echo $? > "$RUNNER_TEMP/test-status"'
+          exit "$(cat "$RUNNER_TEMP/test-status")"
 
       - name: Build oat-mcp and oatctl
         working-directory: Packages/OatCore
