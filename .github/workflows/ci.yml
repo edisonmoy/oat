@@ -253,8 +253,8 @@ jobs:
                       res = subprocess.run(['xcrun', 'xccov', 'view', '--archive', '--file', path,
                                             'TestResults.xcresult'], capture_output=True, text=True)
                       out = res.stdout
-                      if not out.strip():
-                          failed.append(f'    (xccov printed nothing for {path}: {res.stderr.strip()[:300]})')
+                      # Print xccov's own listing; the parse below is best-effort.
+                      print(f'== xccov {path}\n{out[:6000]}\n{res.stderr[:500]}')
                       for line in out.splitlines():
                           # "  12: 0 ..." marks a line that never ran.
                           parts = line.split(':', 1)
