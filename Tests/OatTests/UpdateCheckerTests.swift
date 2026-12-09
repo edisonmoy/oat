@@ -53,6 +53,12 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertNil(checker.available)
     }
 
+    func testVersionFromInfoPlist() {
+        XCTAssertEqual(UpdateChecker.version(from: ["CFBundleShortVersionString": "1.2.3"]), "1.2.3")
+        XCTAssertEqual(UpdateChecker.version(from: [:]), "0")
+        XCTAssertEqual(UpdateChecker.version(from: nil), "0")
+    }
+
     func testChecksDaily() {
         XCTAssertEqual(UpdateChecker.daily, .seconds(86_400))
     }

@@ -18,8 +18,11 @@ final class UpdateChecker: ObservableObject {
         self.latest = latest
     }
 
-    nonisolated static var bundleVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    nonisolated static var bundleVersion: String { version(from: Bundle.main.infoDictionary) }
+
+    /// The marketing version in an Info.plist, or "0" when it has none.
+    nonisolated static func version(from info: [String: Any]?) -> String {
+        info?["CFBundleShortVersionString"] as? String ?? "0"
     }
 
     /// How often the app looks for a new release.
