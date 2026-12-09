@@ -74,6 +74,7 @@ targets:
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         ENABLE_HARDENED_RUNTIME: YES
         COMBINE_HIDPI_IMAGES: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Oat records your microphone to transcribe what you say during meetings."
         INFOPLIST_KEY_NSScreenCaptureDescription: "Oat captures system audio so it can transcribe the other participants in your meetings."
         INFOPLIST_KEY_NSAudioCaptureUsageDescription: "Oat captures system audio so it can transcribe the other participants in your meetings."

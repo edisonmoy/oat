@@ -61,6 +61,10 @@ jobs:
           app=/tmp/oat-dmg/Oat.app
           codesign --verify --deep --strict --verbose=2 "$app"
           plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" | grep -qx "$VERSION"
+          # The app icon and the menu bar image are compiled into the bundle.
+          plutil -extract CFBundleIconName raw "$app/Contents/Info.plist" | grep -qx AppIcon
+          test -s "$app/Contents/Resources/AppIcon.icns"
+          xcrun assetutil --info "$app/Contents/Resources/Assets.car" | grep -q '"Name" : "MenuBarIcon"'
           for bin in Oat oat-mcp oatctl; do lipo -archs "$app/Contents/MacOS/$bin"; done
           # The tools must not depend on frameworks outside the bundle.
           if otool -L "$app/Contents/MacOS/oat-mcp" | grep PackageProduct; then

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="190 150 640 720"><g fill="#000" stroke="#000"><g id="o">
+  <!-- Body: a pen-stroke loop, thick on the down-strokes, hairline at top and bottom -->
+  <path fill-rule="evenodd" d="
+    M 512 210
+    C 668 210 760 340 744 500
+    C 728 676 610 812 470 812
+    C 330 812 262 704 280 548
+    C 300 372 380 210 512 210 Z
+    M 500 262
+    C 410 262 362 400 352 540
+    C 342 680 390 762 470 762
+    C 560 762 640 650 652 500
+    C 664 360 600 262 500 262 Z"/>
+  <!-- Entry loop and tail: the overlapping top of a handwritten O -->
+  <path fill="none" stroke-width="44" stroke-linecap="round" d="
+    M 512 236
+    C 430 300 420 390 500 380
+    C 580 370 600 290 560 250
+    C 620 230 700 228 780 262"/>
+</g>
+</g></svg>

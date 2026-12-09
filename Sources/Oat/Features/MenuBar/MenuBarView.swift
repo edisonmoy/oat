@@ -11,7 +11,10 @@ struct MenuBarLabel: View {
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(.red, .primary)
         } else {
-            Image(systemName: coordinator.processing.isEmpty ? "waveform" : "waveform.badge.ellipsis")
+            // The cursive O (a template image, so it follows the menu bar's
+            // light or dark style); dimmed while notes are being written.
+            Image("MenuBarIcon")
+                .opacity(coordinator.processing.isEmpty ? 1 : 0.5)
         }
     }
 }
