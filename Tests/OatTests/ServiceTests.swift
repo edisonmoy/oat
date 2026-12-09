@@ -34,6 +34,17 @@ final class KeychainStoreTests: XCTestCase {
         XCTAssertNil(KeychainStore.get("com.oat.test.key.definitely.missing"))
     }
 
+    func testSetByKeyAndRestore() {
+        // A real credential slot: keep whatever the user has and put it back.
+        let key = OatSecrets.Key.webhookToken
+        let saved = KeychainStore.get(key.rawValue)
+        defer { KeychainStore.set(saved, for: key) }
+        KeychainStore.set("test-token", for: key)
+        XCTAssertEqual(KeychainStore.secrets().webhookToken, "test-token")
+        KeychainStore.set(nil, for: key)
+        XCTAssertNil(KeychainStore.get(key.rawValue))
+    }
+
     func testSecretsReadsEveryKey() {
         // Reads whatever is stored; the call must not crash and must map keys.
         let secrets = KeychainStore.secrets()

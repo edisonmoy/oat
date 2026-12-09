@@ -55,13 +55,10 @@ struct ExportService {
         ])
 
         let pdfData = NSMutableData()
-        guard let consumer = CGDataConsumer(data: pdfData as CFMutableData) else {
-            throw ExportError.renderFailed
-        }
         var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
-        guard let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
-            throw ExportError.renderFailed
-        }
+        // Core Graphics only fails here when out of memory.
+        guard let consumer = CGDataConsumer(data: pdfData as CFMutableData),
+              let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else { throw ExportError.renderFailed }
 
         ctx.beginPDFPage(nil)
         let graphicsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
