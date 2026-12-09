@@ -35,17 +35,23 @@ final class CalendarService: @unchecked Sendable {
         return store.event(withIdentifier: id)
     }
 
-    /// The timed event in progress now (from 5 minutes before its start),
-    /// preferring one with a video link.
-    func currentContext(at now: Date = Date()) -> CalendarContext? {
-        guard isAuthorized else { return nil }
-        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-12 * 3600),
-                                                 end: now.addingTimeInterval(3600), calendars: nil)
-        let candidates = store.events(matching: predicate).filter {
-            !$0.isAllDay && $0.startDate.addingTimeInterval(-5 * 60) <= now && $0.endDate > now
-        }
-        let contexts = candidates.map(Self.context(for:))
-        return contexts.first(where: \.hasVideoLink) ?? contexts.first
+    /// The event the call happening now belongs to. `windowTitles` identify
+    /// the call (see `EventMatcher`); without them it goes by time.
+    func currentContext(at now: Date = Date(), windowTitles: [String] = []) -> CalendarContext? {
+        EventMatcher.match(contexts(around: now), at: now, windowTitles: windowTitles)
+    }
+
+    /// Events around `now`, closest first, for "Change event".
+    func nearbyContexts(at now: Date = Date()) -> [CalendarContext] {
+        EventMatcher.nearby(contexts(around: now), at: now)
+    }
+
+    /// Timed events from 24 hours before `now` to 3 hours after it.
+    private func contexts(around now: Date) -> [CalendarContext] {
+        guard isAuthorized else { return [] }
+        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-24 * 3600),
+                                                 end: now.addingTimeInterval(3 * 3600), calendars: nil)
+        return store.events(matching: predicate).filter { !$0.isAllDay }.map(Self.context(for:))
     }
 
     static func context(for event: EKEvent) -> CalendarContext {
@@ -56,7 +62,9 @@ final class CalendarService: @unchecked Sendable {
             title: title.isEmpty ? "Untitled meeting" : title,
             start: event.startDate, end: event.endDate,
             hasVideoLink: MeetingDetector.containsVideoLink(text),
-            attendees: attendees(from: event).map { PersonRef(name: $0.name, email: $0.email) })
+            attendees: attendees(from: event).map { PersonRef(name: $0.name, email: $0.email) },
+            callIds: CallIdentity.ids(inText: text),
+            declined: event.attendees?.first(where: \.isCurrentUser)?.participantStatus == .declined)
     }
 
     /// Attendees with a name or email. `meetingId` is set by the caller.

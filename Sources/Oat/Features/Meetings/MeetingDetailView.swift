@@ -8,7 +8,7 @@ struct MeetingDetailView: View {
     let meeting: Meeting
 
     enum NotesTab: String, CaseIterable { case enhanced = "Enhanced", mine = "My notes" }
-    enum SideTab: String, CaseIterable { case transcript = "Transcript", insights = "Insights" }
+    enum SideTab: String, CaseIterable { case transcript = "Transcript", insights = "Insights", ask = "Ask" }
 
     @State private var title = ""
     @State private var rawNote = ""
@@ -23,8 +23,8 @@ struct MeetingDetailView: View {
     @State private var templates: [Template] = []
     @State private var templateId: Int64?
     @State private var enhancing = false
-    @State private var showingAskAI = false
     @State private var message: String?
+    @State private var nearbyEvents: [CalendarContext] = []
 
     private var id: Int64 { meeting.id ?? 0 }
     private var isRecordingThis: Bool { recording.active?.meetingId == meeting.id }
@@ -33,12 +33,13 @@ struct MeetingDetailView: View {
     var body: some View {
         HSplitView {
             notesPane
-                .frame(minWidth: 380)
+                .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if showingSide {
                 sidePane
-                    .frame(minWidth: 260, idealWidth: 320, maxWidth: 420)
+                    .frame(minWidth: 260, idealWidth: 320, maxWidth: 420, maxHeight: .infinity, alignment: .top)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: meeting.id) { load() }
         // The pipeline writes in the background: reload when it finishes.
         .onChange(of: meeting.status) { _, _ in load(keepEdits: true) }
@@ -50,14 +51,26 @@ struct MeetingDetailView: View {
             saveRawNote()
         }
         .toolbar { toolbar }
-        .sheet(isPresented: $showingAskAI) {
-            AskAIView(viewModel: ChatViewModel(scope: .meeting(meeting), env: env))
+        .overlay(alignment: .bottom) {
+            if let message {
+                Toast(text: message) { self.message = nil }
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        .alert("Oat", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK", role: .cancel) { message = nil }
-        } message: {
-            Text(message ?? "")
+        .animation(.easeOut(duration: 0.2), value: message)
+        .task(id: message) {
+            // Results fade on their own; nothing waits for a click.
+            guard message != nil else { return }
+            try? await Task.sleep(for: .seconds(6))
+            message = nil
         }
+    }
+
+    /// "Ann, Bob, Cara and 9 others": a long invite list stays readable.
+    static func attendeeSummary(_ names: [String], shown: Int = 4) -> String {
+        guard names.count > shown + 1 else { return names.joined(separator: ", ") }
+        return names.prefix(shown).joined(separator: ", ") + " and \(names.count - shown) others"
     }
 
     // MARK: - Notes
@@ -83,11 +96,19 @@ struct MeetingDetailView: View {
             .padding(.horizontal)
             .padding(.top, 2)
 
+            EventMenu(meeting: meeting, nearby: nearbyEvents, link: linkEvent)
+                .onAppear { nearbyEvents = env.calendarService.nearbyContexts(at: meeting.startedAt) }
+                .padding(.horizontal)
+                .padding(.top, 2)
+
             if !attendees.isEmpty {
-                Text(attendees.map(\.name).joined(separator: ", "))
+                Text(Self.attendeeSummary(attendees.map(\.name)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(attendees.map(\.name).joined(separator: ", "))
                     .padding(.horizontal)
                     .padding(.top, 2)
             }
@@ -101,7 +122,9 @@ struct MeetingDetailView: View {
                     .padding(.horizontal)
                     .padding(.top, 6)
                 if let warning = recording.systemAudioWarning {
-                    Text(warning).font(.caption).foregroundStyle(.orange).padding(.horizontal)
+                    SystemAudioWarning(text: warning)
+                        .padding(.horizontal)
+                        .padding(.top, 4)
                 }
             }
 
@@ -111,7 +134,7 @@ struct MeetingDetailView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 200)
+                .frame(maxWidth: 200)
                 .disabled(!hasEnhanced)
                 Spacer()
                 Picker("Template", selection: $templateId) {
@@ -120,7 +143,7 @@ struct MeetingDetailView: View {
                         Text(template.name).tag(template.id)
                     }
                 }
-                .frame(width: 220)
+                .frame(maxWidth: 220)
                 .onChange(of: templateId) { _, newValue in
                     try? env.meetingRepository.setTemplate(id, templateId: newValue)
                 }
@@ -151,6 +174,14 @@ struct MeetingDetailView: View {
                     }
             }
         }
+    }
+
+    private func linkEvent(_ event: CalendarContext?) {
+        saveRawNote()
+        env.linkEvent(id, to: event)
+        title = event?.title ?? title
+        attendees = (try? env.attendeeRepository.forMeeting(id)) ?? []
+        message = event.map { "Linked to \($0.title)" } ?? "Unlinked from the calendar"
     }
 
     @ViewBuilder
@@ -208,6 +239,8 @@ struct MeetingDetailView: View {
                 }
             case .insights:
                 InsightsView(insight: insight)
+            case .ask:
+                AskAIView(viewModel: ChatViewModel(scope: .meeting(meeting), env: env), showsHeader: false)
             }
         }
     }
@@ -241,7 +274,10 @@ struct MeetingDetailView: View {
             .help("Write full notes from your notes and the transcript with the selected template")
         }
         ToolbarItem {
-            Button { showingAskAI = true } label: {
+            Button {
+                showingSide = true
+                sideTab = .ask
+            } label: {
                 Label("Ask AI", systemImage: "sparkles")
             }
             .help("Ask about this meeting, or run a recipe")
@@ -249,7 +285,8 @@ struct MeetingDetailView: View {
         ToolbarItem {
             Menu {
                 Button("Copy as Markdown") { copyMarkdown() }
-                Button("Export…") { Task { await ExportCoordinator().export(meeting: meeting, env: env) } }
+                Button("Save Markdown to Downloads") { export(.markdown) }
+                Button("Save PDF to Downloads") { export(.pdf) }
                 Divider()
                 Button("Send to integrations now") { pushOutputs() }
                 Button("Create share link") { createShareLink() }
@@ -336,37 +373,18 @@ struct MeetingDetailView: View {
         guard let text = markdown() else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        message = "Copied as Markdown"
+    }
+
+    private func export(_ format: ExportCoordinator.Format) {
+        message = ExportCoordinator().export(meeting: meeting, env: env, as: format)
     }
 
     private func pushOutputs() {
-        let targets = env.settings.settings.outputTargets(secrets: KeychainStore.secrets())
-        guard !targets.isEmpty else {
-            message = "No integrations are set up. Add Slack, Notion, a webhook or a Markdown folder in Settings › Integrations."
-            return
-        }
-        guard let snapshot = try? MeetingSnapshot.load(meetingId: id, from: env.database) else { return }
-        Task {
-            let logs = await OutputDispatcher(targets: targets, log: env.outputLogRepository)
-                .push(meetingId: id, snapshot: snapshot)
-            message = logs.map { "\($0.target): \($0.status == "ok" ? "sent" : ($0.detail ?? "failed"))" }
-                .joined(separator: "\n")
-        }
+        Task { message = await MeetingActions(env: env, meetingId: id).pushOutputs() }
     }
 
     private func createShareLink() {
-        guard let sync = env.settings.settings.syncClient(secrets: KeychainStore.secrets(), database: env.database) else {
-            message = "Share links need an Oat Cloud server. Set one up in Settings › Cloud."
-            return
-        }
-        Task {
-            do {
-                let url = try await sync.share(meetingId: id)
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                message = "Link copied: \(url.absoluteString)"
-            } catch {
-                message = "Couldn't create a link: \(MeetingProcessor.describe(error))"
-            }
-        }
+        Task { message = await MeetingActions(env: env, meetingId: id).createShareLink() }
     }
 }

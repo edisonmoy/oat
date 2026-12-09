@@ -9,15 +9,16 @@ struct ContentView: View {
     enum Section: Hashable {
         case meetings(folder: Int64?)
         case people
+        case ask
     }
 
     @State private var section = Section.meetings(folder: nil)
     @State private var selectedID: Int64?
     @State private var searchText = ""
-    @State private var showingNewFolder = false
+    @State private var creatingFolder = false
     @State private var newFolderName = ""
+    @FocusState private var folderFieldFocused: Bool
     @State private var upcomingEvents: [EKEvent] = []
-    @State private var showingAskAll = false
 
     private var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -47,26 +48,16 @@ struct ContentView: View {
         } detail: {
             detail
         }
+        .onChange(of: selectedID) { _, newValue in
+            // Picking a meeting leaves "Ask across meetings".
+            if newValue != nil, section == .ask { section = .meetings(folder: nil) }
+        }
         .onChange(of: env.pendingSelection) { _, newValue in
             if let newValue {
                 section = .meetings(folder: nil)
                 selectedID = newValue
                 env.pendingSelection = nil
             }
-        }
-        .alert("New Folder", isPresented: $showingNewFolder) {
-            TextField("Folder name", text: $newFolderName)
-            Button("Create") { env.createFolder(name: newFolderName) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Oat", isPresented: Binding(get: { env.migrationNotice != nil },
-                                           set: { if !$0 { env.migrationNotice = nil } })) {
-            Button("OK", role: .cancel) { env.migrationNotice = nil }
-        } message: {
-            Text(env.migrationNotice ?? "")
-        }
-        .sheet(isPresented: $showingAskAll) {
-            AskAIView(viewModel: ChatViewModel(scope: .global, env: env))
         }
         .task { await setupCalendar() }
     }
@@ -75,6 +66,16 @@ struct ContentView: View {
 
     private var sidebar: some View {
         List(selection: $selectedID) {
+            if creatingFolder {
+                SwiftUI.Section("New folder") {
+                    TextField("Folder name", text: $newFolderName)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($folderFieldFocused)
+                        .onSubmit(createFolder)
+                        .onExitCommand { creatingFolder = false }
+                        .onAppear { folderFieldFocused = true }
+                }
+            }
             if let active = recording.active {
                 SwiftUI.Section("Recording") {
                     Button {
@@ -139,16 +140,19 @@ struct ContentView: View {
                     Divider()
                     Button("People & Companies") { section = .people }
                     Divider()
-                    Button("New Folder…") {
+                    Button("New Folder") {
                         newFolderName = ""
-                        showingNewFolder = true
+                        creatingFolder = true
                     }
                 } label: {
                     Label(section == .people ? "People" : activeFolderName, systemImage: "folder")
                 }
             }
             ToolbarItem {
-                Button { showingAskAll = true } label: {
+                Button {
+                    section = .ask
+                    selectedID = nil
+                } label: {
                     Label("Ask across meetings", systemImage: "sparkles")
                 }
                 .help("Ask a question across all your meetings")
@@ -169,7 +173,31 @@ struct ContentView: View {
 
     @ViewBuilder
     private var detail: some View {
-        if section == .people {
+        detailContent
+            .safeAreaInset(edge: .top) {
+                if let notice = env.migrationNotice {
+                    HStack {
+                        Label(notice, systemImage: "info.circle").font(.callout)
+                        Spacer()
+                        Button("Dismiss") { env.migrationNotice = nil }.controlSize(.small)
+                    }
+                    .padding(10)
+                    .background(.bar)
+                }
+            }
+    }
+
+    private func createFolder() {
+        let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { env.createFolder(name: name) }
+        creatingFolder = false
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        if section == .ask && selectedID == nil {
+            AskAIView(viewModel: ChatViewModel(scope: .global, env: env))
+        } else if section == .people {
             PeopleView { id in
                 section = .meetings(folder: nil)
                 selectedID = id

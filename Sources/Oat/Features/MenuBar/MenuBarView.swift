@@ -105,7 +105,7 @@ struct MenuBarView: View {
             }
             AudioLevelView(micLevel: coordinator.micLevel, systemLevel: coordinator.systemLevel)
             if let warning = coordinator.systemAudioWarning {
-                Text(warning).font(.caption2).foregroundStyle(.orange)
+                SystemAudioWarning(text: warning)
             }
             if let last = coordinator.liveSegments.last {
                 Text(last.text).font(.caption).lineLimit(2).foregroundStyle(.secondary)
@@ -139,6 +139,26 @@ struct StatusBadge: View {
             Label("Failed", systemImage: "exclamationmark.triangle.fill").labelStyle(.iconOnly).foregroundStyle(.orange)
         case .ready:
             EmptyView()
+        }
+    }
+}
+
+/// Shown while recording without system audio: says why "Them" is silent and
+/// opens the privacy pane that fixes it.
+struct SystemAudioWarning: View {
+    let text: String
+
+    static let settingsURL = URL(string:
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(text, systemImage: "speaker.slash.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Open Privacy Settings") { NSWorkspace.shared.open(Self.settingsURL) }
+                .controlSize(.small)
         }
     }
 }

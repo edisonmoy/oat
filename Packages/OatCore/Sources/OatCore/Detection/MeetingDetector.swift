@@ -20,14 +20,21 @@ public struct CalendarContext: Hashable, Sendable {
     /// The event has a Zoom/Meet/Teams/… link, i.e. it's a call.
     public var hasVideoLink: Bool
     public var attendees: [PersonRef]
+    /// Calls the event links to, e.g. "meet:abc-defg-hij" (see `CallIdentity`).
+    public var callIds: Set<String>
+    /// The user said no to it.
+    public var declined: Bool
 
-    public init(eventId: String, title: String, start: Date, end: Date, hasVideoLink: Bool, attendees: [PersonRef] = []) {
+    public init(eventId: String, title: String, start: Date, end: Date, hasVideoLink: Bool,
+                attendees: [PersonRef] = [], callIds: Set<String> = [], declined: Bool = false) {
         self.eventId = eventId
         self.title = title
         self.start = start
         self.end = end
         self.hasVideoLink = hasVideoLink
         self.attendees = attendees
+        self.callIds = callIds
+        self.declined = declined
     }
 }
 
@@ -123,6 +130,7 @@ public struct MeetingDetector: Sendable {
     private var suppressedUntilRelease = false
     private var recording: RecordingOwner = .none
     private var lastCalendar: CalendarContext?
+    private var lastCallWindowOpen = false
 
     private enum RecordingOwner: Equatable { case none, detector, user }
 
@@ -156,12 +164,14 @@ public struct MeetingDetector: Sendable {
             prompted = false
             actions.append(.withdrawPrompt)
         }
-        return actions + tick(at: now, calendar: lastCalendar)
+        return actions + tick(at: now, calendar: lastCalendar, callWindowOpen: lastCallWindowOpen)
     }
 
-    /// Call every few seconds with the event happening now (if any).
-    public mutating func tick(at now: Date, calendar: CalendarContext?) -> [DetectorAction] {
+    /// Call every few seconds with the event happening now (if any), and
+    /// whether a call window (a Meet tab, a Zoom meeting) is on screen.
+    public mutating func tick(at now: Date, calendar: CalendarContext?, callWindowOpen: Bool = false) -> [DetectorAction] {
         lastCalendar = calendar
+        lastCallWindowOpen = callWindowOpen
         guard mode != .off else { return [] }
 
         let app = callApp(in: activeApps)
@@ -193,7 +203,7 @@ public struct MeetingDetector: Sendable {
         }
         let meeting = DetectedMeeting(app: app, calendar: calendar)
         let isBrowser = Self.browsers[app.bundleId] != nil
-        let clear = !isBrowser || (calendar?.hasVideoLink ?? false)
+        let clear = !isBrowser || (calendar?.hasVideoLink ?? false) || callWindowOpen
         if mode == .automatic && clear {
             recording = .detector
             return [.start(meeting)]
@@ -236,7 +246,7 @@ public struct MeetingDetector: Sendable {
             return AudioClientApp(bundleId: app.bundleId, name: Self.callApps[app.bundleId] ?? app.name)
         }
         if let browser = apps.first(where: { Self.browsers[$0.bundleId] != nil }),
-           treatBrowsersAsCalls || (lastCalendar?.hasVideoLink ?? false) {
+           treatBrowsersAsCalls || lastCallWindowOpen || (lastCalendar?.hasVideoLink ?? false) {
             return AudioClientApp(bundleId: browser.bundleId, name: Self.browsers[browser.bundleId] ?? browser.name)
         }
         return nil

@@ -312,7 +312,10 @@ private struct IntegrationsSettings: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url { store.settings.markdownFolder = url.path }
+        // Non-blocking: the rest of Settings stays usable while it's open.
+        panel.begin { response in
+            if response == .OK, let url = panel.url { store.settings.markdownFolder = url.path }
+        }
     }
 
     private func syncNow() {

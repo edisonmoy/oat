@@ -25,6 +25,10 @@ final class RecordingCoordinator: ObservableObject {
     @Published private(set) var liveSegments: [TranscriptSegment] = []
     @Published private(set) var micLevel: Float = 0
     @Published private(set) var systemLevel: Float = 0
+    static let systemAudioMissing = """
+        Only your microphone is being recorded, so other people won't be in the transcript. \
+        Turn on Oat under Screen & System Audio Recording, then quit and reopen Oat.
+        """
     @Published private(set) var systemAudioWarning: String?
     @Published private(set) var prompt: DetectedMeeting?
     @Published private(set) var processing: Set<Int64> = []
@@ -70,14 +74,15 @@ final class RecordingCoordinator: ObservableObject {
 
     private func detectionTick() {
         let now = Date()
-        let calendar = env.calendarService.currentContext(at: now)
+        let titles = WindowTitles.all()
+        let calendar = env.calendarService.currentContext(at: now, windowTitles: titles)
         var actions: [DetectorAction] = []
         let apps = MicActivityMonitor.activeInputApps()
         if apps != lastMicApps {
             lastMicApps = apps
             actions += detector.micClientsChanged(apps, at: now)
         }
-        actions += detector.tick(at: now, calendar: calendar)
+        actions += detector.tick(at: now, calendar: calendar, callWindowOpen: CallIdentity.isCallWindow(titles))
         for action in actions { handle(action) }
     }
 
@@ -141,10 +146,7 @@ final class RecordingCoordinator: ObservableObject {
             try env.meetingRepository.setStatus(id, .recording)
 
             liveSegments = []
-            systemAudioWarning = recorder.systemAudioError.map {
-                "Only your microphone is being recorded: \($0) Allow Oat under System Settings › "
-                    + "Privacy & Security › Screen & System Audio Recording."
-            }
+            systemAudioWarning = recorder.systemAudioError.map { _ in Self.systemAudioMissing }
             active = ActiveRecording(meetingId: id, recordingId: recording.id, startedAt: recording.startedAt,
                                      title: meeting.title, appName: detected?.app?.name)
             startLevelUpdates()
@@ -208,7 +210,10 @@ final class RecordingCoordinator: ObservableObject {
 
     private func prepareMeeting(meetingId: Int64?, detected: DetectedMeeting?) throws -> Meeting {
         if let meetingId, let existing = try env.meetingRepository.find(meetingId) { return existing }
-        let calendar = detected?.calendar ?? env.calendarService.currentContext()
+        // A detected call already went through matching: no event means an
+        // unscheduled call, so don't fall back to whatever is on the calendar.
+        let calendar = detected.map(\.calendar)
+            ?? env.calendarService.currentContext(windowTitles: WindowTitles.all())
         let title = detected?.suggestedTitle ?? calendar?.title ?? "Untitled meeting"
         let meeting = try env.meetingRepository.create(
             title: title, status: .recording, sourceApp: detected?.app?.name,

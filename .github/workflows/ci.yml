@@ -34,6 +34,8 @@ jobs:
         working-directory: Packages/OatCore
         # xctest runs directly under a pty so output isn't buffered and lost if
         # the process crashes; a crash prints its report.
+        env:
+          SWIFT_BACKTRACE: enable=yes,interactive=no,top=40,limit=100
         run: |
           swift build --build-tests
           bundle="$(swift build --show-bin-path)/OatCorePackageTests.xctest"
@@ -195,6 +197,8 @@ jobs:
               # SwiftUI views (require UI tests)
               'ContentView.swift',
               'MeetingDetailView.swift',
+              'EventMenu.swift',
+              'Toast.swift',
               'InsightsView.swift',
               'MeetingRow.swift',
               'SettingsView.swift',
@@ -206,6 +210,7 @@ jobs:
               # capture, Core Audio process list, EventKit, WhisperKit models)
               'AudioRecorder.swift',
               'MicActivityMonitor.swift',
+              'WindowTitles.swift',
               'WhisperTranscriber.swift',
               'CalendarService.swift',
               'NLEmbedder.swift',
@@ -224,6 +229,8 @@ jobs:
               'ChatViewModel.swift',
               # UI coordination (NSSavePanel, NSApp)
               'ExportCoordinator.swift',
+              # Share-menu actions (cloud, integrations, pasteboard)
+              'MeetingActions.swift',
           }
 
           data = json.load(open('coverage.json'))

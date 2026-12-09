@@ -171,6 +171,15 @@ final class AppEnvironment: ObservableObject {
     }
 
     /// Deletes the meeting and its audio.
+    /// Points a meeting at a different calendar event (or none): its title
+    /// and attendees follow the event.
+    func linkEvent(_ meetingId: Int64, to event: CalendarContext?) {
+        try? meetingRepository.setCalendarEvent(meetingId, eventId: event?.eventId)
+        if let event { try? meetingRepository.updateTitle(meetingId, title: event.title) }
+        let attendees = (event?.attendees ?? []).map { Attendee(meetingId: meetingId, name: $0.name, email: $0.email) }
+        try? attendeeRepository.replaceAll(for: meetingId, attendees: attendees)
+    }
+
     func deleteMeeting(_ meeting: Meeting) {
         guard let id = meeting.id else { return }
         let directory = OatPaths.recordingsDirectory(root: root).appendingPathComponent("\(id)")

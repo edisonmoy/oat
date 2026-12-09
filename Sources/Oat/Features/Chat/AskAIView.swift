@@ -3,20 +3,25 @@ import SwiftUI
 
 struct AskAIView: View {
     @StateObject var viewModel: ChatViewModel
+    /// Off where the context is already on screen (the meeting's side pane).
+    var showsHeader = true
     @State private var input = ""
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(scopeTitle).font(.headline)
-                Spacer()
-                Button("Clear") { viewModel.clear() }
-                    .disabled(viewModel.messages.isEmpty && !viewModel.isStreaming)
-            }
-            .padding()
+            if showsHeader || !viewModel.messages.isEmpty {
+                HStack {
+                    if showsHeader { Text(scopeTitle).font(.headline) }
+                    Spacer()
+                    Button("Clear") { viewModel.clear() }
+                        .disabled(viewModel.messages.isEmpty && !viewModel.isStreaming)
+                        .controlSize(.small)
+                }
+                .padding(showsHeader ? 16 : 8)
 
-            Divider()
+                Divider()
+            }
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -79,7 +84,7 @@ struct AskAIView: View {
             }
             .padding()
         }
-        .frame(width: 480, height: 600)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { focused = true }
     }
 

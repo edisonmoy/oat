@@ -1,43 +1,51 @@
-import OatCore
 import AppKit
-import UniformTypeIdentifiers
+import OatCore
 
+/// Saves a meeting to ~/Downloads and shows it in Finder. No save dialog:
+/// the result comes back as a message for the toast.
 @MainActor
 struct ExportCoordinator {
-    func export(meeting: Meeting, env: AppEnvironment) async {
-        guard let meetingId = meeting.id else { return }
-        let rawNote    = try? env.noteRepository.rawNote(for: meetingId)
-        let enhanced   = try? env.noteRepository.enhancedNote(for: meetingId)
-        let transcript = (try? env.transcriptRepository.forMeeting(meetingId)) ?? []
-        let attendees  = (try? env.attendeeRepository.forMeeting(meetingId)) ?? []
+    enum Format { case markdown, pdf }
 
+    func export(meeting: Meeting, env: AppEnvironment, as format: Format,
+                to folder: URL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]) -> String {
+        guard let meetingId = meeting.id else { return "Nothing to export." }
         let svc = ExportService()
         let markdown = svc.markdownExport(
-            meeting: meeting, rawNote: rawNote, enhancedNote: enhanced,
-            transcript: transcript, attendees: attendees
-        )
+            meeting: meeting,
+            rawNote: try? env.noteRepository.rawNote(for: meetingId),
+            enhancedNote: try? env.noteRepository.enhancedNote(for: meetingId),
+            transcript: (try? env.transcriptRepository.forMeeting(meetingId)) ?? [],
+            attendees: (try? env.attendeeRepository.forMeeting(meetingId)) ?? [])
 
-        let mdType = UTType(filenameExtension: "md") ?? .plainText
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [mdType, .pdf]
-        panel.nameFieldStringValue = "\(meeting.title).md"
-
-        let response: NSApplication.ModalResponse
-        if let window = NSApp.keyWindow {
-            response = await panel.beginSheetModal(for: window)
-        } else {
-            response = panel.runModal()
-        }
-        guard response == .OK, let url = panel.url else { return }
-
+        let url = Self.freeURL(in: folder, name: Self.fileName(meeting.title), ext: format == .pdf ? "pdf" : "md")
         do {
-            if url.pathExtension.lowercased() == "pdf" {
-                try svc.pdfExport(markdown: markdown).write(to: url)
-            } else {
-                try markdown.write(to: url, atomically: true, encoding: .utf8)
+            switch format {
+            case .markdown: try markdown.write(to: url, atomically: true, encoding: .utf8)
+            case .pdf: try svc.pdfExport(markdown: markdown).write(to: url)
             }
         } catch {
-            NSAlert(error: error).runModal()
+            return "Couldn't save: \(error.localizedDescription)"
         }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        return "Saved \(url.lastPathComponent) to \(folder.lastPathComponent)"
+    }
+
+    /// A title safe to use as a file name.
+    static func fileName(_ title: String) -> String {
+        let cleaned = title.components(separatedBy: CharacterSet(charactersIn: "/:\\?%*|\"<>")).joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "Meeting" : cleaned
+    }
+
+    /// "Name.md", or "Name 2.md" if that exists, and so on.
+    static func freeURL(in folder: URL, name: String, ext: String) -> URL {
+        var url = folder.appendingPathComponent(name).appendingPathExtension(ext)
+        var n = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = folder.appendingPathComponent("\(name) \(n)").appendingPathExtension(ext)
+            n += 1
+        }
+        return url
     }
 }
