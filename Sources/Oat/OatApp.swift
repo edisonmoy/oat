@@ -24,6 +24,7 @@ struct OatApp: App {
                 .environmentObject(env.recording)
                 .environmentObject(settings)
                 .frame(minWidth: 860, minHeight: 540)
+                .tint(.oat)
         }
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -42,6 +43,7 @@ struct OatApp: App {
                 .environmentObject(env.updater)
                 .environmentObject(env.recording)
                 .environmentObject(settings)
+                .tint(.oat)
         } label: {
             MenuBarLabel(coordinator: env.recording)
         }
@@ -51,6 +53,7 @@ struct OatApp: App {
             SettingsView()
                 .environmentObject(env)
                 .environmentObject(settings)
+                .tint(.oat)
         }
     }
 }

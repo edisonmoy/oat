@@ -30,7 +30,7 @@ struct TranscriptView: View {
                         HStack(alignment: .top, spacing: 8) {
                             Text(Speaker.displayName(line.speaker))
                                 .font(.caption.bold())
-                                .foregroundStyle(line.speaker == Speaker.me ? Color.accentColor : .secondary)
+                                .foregroundStyle(line.speaker == Speaker.me ? Color.oat : .secondary)
                                 .frame(width: 40, alignment: .trailing)
                             Text(line.text)
                                 .font(.callout)
@@ -61,7 +61,7 @@ struct AudioLevelView: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            LevelBar(label: "Me", level: micLevel, color: .accentColor)
+            LevelBar(label: "Me", level: micLevel, color: .oat)
             LevelBar(label: "Them", level: systemLevel, color: .orange)
         }
         .frame(height: 16)

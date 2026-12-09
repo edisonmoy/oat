@@ -1,5 +1,7 @@
+import AppKit
 import AVFoundation
 import OatCore
+import SwiftUI
 import XCTest
 @testable import Oat
 
@@ -197,5 +199,20 @@ final class AudioPostProcessorTests: XCTestCase {
         try Data().write(to: url)
         let result = try await AVAudioPostProcessor().compress(fileURL: url)
         XCTAssertNil(result)
+    }
+}
+
+final class ThemeTests: XCTestCase {
+    func testAccentColorIsInTheAppBundle() throws {
+        let color = try XCTUnwrap(NSColor(named: "AccentColor"), "AccentColor missing from Assets.xcassets")
+        var resolved: NSColor?
+        try XCTUnwrap(NSAppearance(named: .aqua)).performAsCurrentDrawingAppearance {
+            resolved = color.usingColorSpace(.sRGB)
+        }
+        let light = try XCTUnwrap(resolved)
+        XCTAssertEqual(light.redComponent * 255, 0x9C, accuracy: 1.5)
+        XCTAssertEqual(light.greenComponent * 255, 0x5B, accuracy: 1.5)
+        XCTAssertEqual(light.blueComponent * 255, 0x22, accuracy: 1.5)
+        _ = Color.oat
     }
 }

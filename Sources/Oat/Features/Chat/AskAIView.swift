@@ -77,7 +77,7 @@ struct AskAIView: View {
                 Button(action: submit) {
                     Image(systemName: viewModel.isStreaming ? "stop.circle.fill" : "arrow.up.circle.fill")
                         .font(.title2)
-                        .foregroundStyle(input.isEmpty && !viewModel.isStreaming ? Color.secondary : Color.accentColor)
+                        .foregroundStyle(input.isEmpty && !viewModel.isStreaming ? Color.secondary : Color.oat)
                 }
                 .buttonStyle(.plain)
                 .disabled(input.isEmpty && !viewModel.isStreaming)
@@ -125,7 +125,7 @@ private struct ChatBubble: View {
                     .font(.caption.bold()).foregroundStyle(.secondary)
                 Text(content)
                     .padding(10)
-                    .background(isUser ? Color.accentColor : Color.secondary.opacity(0.12))
+                    .background(isUser ? Color.oat : Color.secondary.opacity(0.12))
                     .foregroundStyle(isUser ? .white : .primary)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .textSelection(.enabled)
