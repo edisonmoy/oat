@@ -41,6 +41,7 @@ final class AppEnvironment: ObservableObject {
 
     private(set) lazy var recording = RecordingCoordinator(env: self)
     let updates = UpdateChecker()
+    let updater = AppUpdater()
 
     private var meetingsObservation: AnyDatabaseCancellable?
     private var foldersObservation: AnyDatabaseCancellable?

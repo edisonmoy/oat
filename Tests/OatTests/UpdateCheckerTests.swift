@@ -81,3 +81,18 @@ private actor Counter {
         return value
     }
 }
+
+@MainActor
+final class AppUpdaterTests: XCTestCase {
+    func testBuildsWithoutAKeyLeaveUpdatingToTheLink() {
+        // Local and test builds have no SUPublicEDKey.
+        for key in [nil, ""] as [String?] {
+            let updater = AppUpdater(publicKey: key)
+            XCTAssertFalse(updater.isEnabled)
+            updater.start(automatic: true)
+            updater.setAutomatic(false)
+            updater.checkForUpdates()
+        }
+        XCTAssertFalse(AppUpdater().isEnabled, "the test host carries no update key")
+    }
+}

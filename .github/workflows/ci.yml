@@ -202,6 +202,7 @@ jobs:
               'InsightsView.swift',
               'MeetingRow.swift',
               'SettingsView.swift',
+              'UpdateSettings.swift',
               'TranscriptView.swift',
               'AskAIView.swift',
               'PeopleView.swift',
@@ -211,6 +212,9 @@ jobs:
               'AudioRecorder.swift',
               'MicActivityMonitor.swift',
               'WindowTitles.swift',
+              # Sparkle glue: its enabled path writes the app's update
+              # preferences, and the test host is the app itself.
+              'AppUpdater.swift',
               'WhisperTranscriber.swift',
               'CalendarService.swift',
               'NLEmbedder.swift',

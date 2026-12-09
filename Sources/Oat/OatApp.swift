@@ -39,6 +39,7 @@ struct OatApp: App {
             MenuBarView()
                 .environmentObject(env)
                 .environmentObject(env.updates)
+                .environmentObject(env.updater)
                 .environmentObject(env.recording)
                 .environmentObject(settings)
         } label: {
@@ -79,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         env.recording.startDetection()
         env.recording.resumeInterrupted()
         env.updates.start(every: UpdateChecker.daily) { env.settings.settings.checkForUpdates }
+        env.updater.start(automatic: env.settings.settings.checkForUpdates)
         Task { _ = try? await env.calendarService.requestAccess() }
     }
 

@@ -46,11 +46,31 @@ for the build plan and Granola parity.
    screen & system audio recording when asked, and add your Anthropic API key
    in **Settings → Notes & AI** (or choose Apple on-device on macOS 26).
 
-Oat checks GitHub for new releases once a day and shows a download link in
-the menu bar. You can turn this off in Settings.
+**Updates install themselves** (with [Sparkle](https://sparkle-project.org)).
+Oat checks once a day, downloads a new version in the background and swaps
+it in when Oat quits; the menu bar also offers **Install** as soon as one is
+out. Every update is signed, and Oat only installs ones signed with the
+project's key. Turn it off in **Settings → General**. Versions before
+Sparkle (0.2.0) need one manual install of a newer DMG.
 
 **Publishing a release:** push a tag, e.g. `git tag v0.3.0 && git push origin v0.3.0`.
-The Release workflow builds the DMG, tests it and attaches it to the release.
+The Release workflow builds and tests the DMG, checks that an installed
+copy updates itself to it, and publishes the DMG, the update (`Oat-0.3.0.zip`)
+and the feed installed copies read (`appcast.xml`).
+
+It needs the signing keys once, as Actions secrets. On your Mac, in the repo:
+
+```bash
+scripts/setup-release-keys.sh
+```
+
+That makes `OAT_SPARKLE_KEY` (signs updates) and a self-signed code-signing
+certificate (`OAT_SIGNING_P12`, `OAT_SIGNING_PASSWORD`). With the certificate,
+every build carries the same signature, so macOS keeps Oat's microphone and
+screen-recording permissions across updates. If the GitHub CLI is signed in
+the script sets the secrets; otherwise it says where to paste them. Keep a
+copy in a password manager: without the update key, installed copies can't
+take updates.
 
 ## Give your agents your meetings (MCP)
 

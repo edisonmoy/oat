@@ -66,7 +66,7 @@ private struct GeneralSettings: View {
                         loginError = AppDelegate.setLaunchAtLogin(enabled)
                     }
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
-                Toggle("Check for updates", isOn: $store.settings.checkForUpdates)
+                UpdateSettings()
                 Toggle("Show in Dock", isOn: $store.settings.showInDock)
                     .onChange(of: store.settings.showInDock) { _, show in AppDelegate.applyDockPolicy(showInDock: show) }
                 Text("Oat always stays in the menu bar.").font(.caption).foregroundStyle(.secondary)

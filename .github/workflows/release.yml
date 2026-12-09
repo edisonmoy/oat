@@ -1,7 +1,9 @@
 name: Release
 
-# A tag like v0.3.0 publishes Oat-0.3.0.dmg on the Releases page.
-# Other pushes build and test the same DMG and keep it as a run artifact.
+# A tag like v0.3.0 publishes Oat-0.3.0.dmg on the Releases page, with the
+# signed update (Oat-0.3.0.zip, appcast.xml) that installed copies pick up.
+# Other pushes build and test the same files and keep them as a run artifact.
+# Signing keys: scripts/setup-release-keys.sh.
 on:
   push:
     tags: ['v*']
@@ -35,24 +37,100 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Release keys
+        env:
+          OAT_SPARKLE_KEY: ${{ secrets.OAT_SPARKLE_KEY }}
+          OAT_SIGNING_P12: ${{ secrets.OAT_SIGNING_P12 }}
+          OAT_SIGNING_PASSWORD: ${{ secrets.OAT_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet "mcp==2.3.0" cryptography
+          if [[ -z "$OAT_SPARKLE_KEY" || -z "$OAT_SIGNING_P12" || -z "$OAT_SIGNING_PASSWORD" ]]; then
+            if [[ $GITHUB_REF == refs/tags/v* ]]; then
+              echo "::error::A release needs OAT_SPARKLE_KEY, OAT_SIGNING_P12 and OAT_SIGNING_PASSWORD. Run scripts/setup-release-keys.sh."
+              exit 1
+            fi
+            echo "::warning::Release keys aren't set (run scripts/setup-release-keys.sh). This build won't update itself; signing is tested with throwaway keys."
+            # The setup script makes them, so this also tests it on macOS. No
+            # gh login here, so it only writes files.
+            keys="$RUNNER_TEMP/keys"; mkdir -p "$keys"
+            env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR="$keys/gh" TMPDIR="$keys" scripts/setup-release-keys.sh
+            made=$(ls -d "$keys"/oat-release-keys.*)
+            for k in OAT_SPARKLE_KEY OAT_SIGNING_P12 OAT_SIGNING_PASSWORD; do
+              echo "::add-mask::$(cat "$made/$k")"
+            done
+            OAT_SIGNING_P12=$(cat "$made/OAT_SIGNING_P12")
+            OAT_SIGNING_PASSWORD=$(cat "$made/OAT_SIGNING_PASSWORD")
+            echo "THROWAWAY_SPARKLE_KEY=$(cat "$made/OAT_SPARKLE_KEY")" >> "$GITHUB_ENV"
+            echo "SPARKLE_PUBLIC_KEY=" >> "$GITHUB_ENV"
+          else
+            echo "SPARKLE_PUBLIC_KEY=$(.venv/bin/python scripts/sparkle_release.py public-key)" >> "$GITHUB_ENV"
+          fi
+
+          # The code-signing certificate, in a keychain of its own.
+          kc="$RUNNER_TEMP/oat-signing.keychain-db"
+          kcpw=$(uuidgen)
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          echo "$OAT_SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$kc" -P "$OAT_SIGNING_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          # Self-signed, so not "valid" to find-identity -v; codesign takes it by hash.
+          id=$(security find-identity -p codesigning "$kc" | awk '/"Oat Release Signing"/ {print $2; exit}')
+          [[ -n "$id" ]] || { security find-identity -p codesigning "$kc"; echo "No Oat Release Signing identity"; exit 1; }
+          echo "SIGN_ID=$id" >> "$GITHUB_ENV"
+
       - name: Build
         run: |
           set -o pipefail
           xcodegen generate
           # Apple silicon only: on-device Whisper is too slow on Intel Macs.
-          # Ad-hoc signed ("-") until there's a Developer ID to sign with.
+          # Built ad-hoc, then signed with the Oat certificate below.
           xcodebuild build -scheme Oat -configuration Release -derivedDataPath build \
             -destination 'platform=macOS,arch=arm64' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            SPARKLE_PUBLIC_KEY="$SPARKLE_PUBLIC_KEY" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
 
-      - name: Make the DMG
+      - name: Sign with the Oat certificate
         run: |
+          set -euo pipefail
+          app=build/Build/Products/Release/Oat.app
+          sign() { codesign --force --timestamp=none --options runtime --sign "$SIGN_ID" "$@"; }
+          # Inside out: Sparkle's helpers, its framework, the tools, then the app.
+          fw="$app/Contents/Frameworks/Sparkle.framework"
+          for helper in "$fw"/Versions/B/XPCServices/*.xpc "$fw/Versions/B/Autoupdate" "$fw/Versions/B/Updater.app"; do
+            if [[ -e "$helper" ]]; then sign --preserve-metadata=entitlements "$helper"; fi
+          done
+          sign "$fw"
+          find "$app/Contents/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) \
+            ! -name Sparkle.framework -print0 | while IFS= read -r -d '' other; do sign "$other"; done
+          sign "$app/Contents/MacOS/oat-mcp"
+          sign "$app/Contents/MacOS/oatctl"
+          sign --preserve-metadata=entitlements "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+      - name: Make the DMG and the update
+        env:
+          OAT_SPARKLE_KEY: ${{ secrets.OAT_SPARKLE_KEY || env.THROWAWAY_SPARKLE_KEY }}
+        run: |
+          set -euo pipefail
+          app=build/Build/Products/Release/Oat.app
           mkdir dmg
-          cp -R build/Build/Products/Release/Oat.app dmg/
+          cp -R "$app" dmg/
           ln -s /Applications dmg/Applications
           hdiutil create -volname "Oat $VERSION" -srcfolder dmg -ov -format UDZO "Oat-$VERSION.dmg"
-          ls -lh "Oat-$VERSION.dmg"
+          # What Sparkle downloads: the app, zipped, signed into appcast.xml.
+          ditto -c -k --sequesterRsrc --keepParent "$app" "Oat-$VERSION.zip"
+          .venv/bin/python scripts/sparkle_release.py appcast --archive "Oat-$VERSION.zip" \
+            --version "$VERSION" --build "$GITHUB_RUN_NUMBER" \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Oat-$VERSION.zip" \
+            --out appcast.xml
+          ls -lh "Oat-$VERSION.dmg" "Oat-$VERSION.zip" appcast.xml
 
       - name: Test what's in the DMG
         run: |
@@ -60,7 +138,23 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/oat-dmg "Oat-$VERSION.dmg"
           app=/tmp/oat-dmg/Oat.app
           codesign --verify --deep --strict --verbose=2 "$app"
+          # Signed with the Oat certificate, so the designated requirement
+          # (what macOS ties permissions to) is the same in every build.
+          details=$(codesign -dvv "$app" 2>&1)
+          grep -qx "Authority=Oat Release Signing" <<< "$details"
+          requirement=$(codesign -d -r- "$app" 2>&1)
+          echo "$requirement"
+          grep -q 'certificate leaf = H"' <<< "$requirement"
+          entitlements=$(codesign -d --entitlements - "$app" 2>&1)
+          grep -q disable-library-validation <<< "$entitlements"
           plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" | grep -qx "$VERSION"
+          plutil -extract CFBundleVersion raw "$app/Contents/Info.plist" | grep -qx "$GITHUB_RUN_NUMBER"
+          # Sparkle: linked, pointed at the release feed, with this build's key.
+          otool -L "$app/Contents/MacOS/Oat" | grep -q Sparkle.framework
+          plutil -extract SUFeedURL raw "$app/Contents/Info.plist" \
+            | grep -qx "https://github.com/edisonmoy/oat/releases/latest/download/appcast.xml"
+          key=$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist" 2>/dev/null || true)
+          [[ "$key" == "$SPARKLE_PUBLIC_KEY" ]] || { echo "SUPublicEDKey is '$key'"; exit 1; }
           # The app icon and the menu bar image are compiled into the bundle.
           plutil -extract CFBundleIconName raw "$app/Contents/Info.plist" | grep -qx AppIcon
           test -s "$app/Contents/Resources/AppIcon.icns"
@@ -72,8 +166,6 @@ jobs:
           fi
 
           # Agents' view: the bundled MCP server passes the full client suite.
-          python3 -m venv .venv
-          .venv/bin/pip install --quiet "mcp==2.3.0"
           .venv/bin/python scripts/e2e_mcp.py --bin "$app/Contents/MacOS"
 
           # The app launches from a copy in Applications, creates its data
@@ -91,10 +183,65 @@ jobs:
           pkill -x Oat
           hdiutil detach /tmp/oat-dmg
 
+      - name: Test that an installed copy updates itself
+        run: |
+          set -euo pipefail
+          # An "older" Oat (build 1) in Applications that reads a local feed
+          # and trusts a key made for this test; the feed offers this build.
+          pkill -x Oat || true
+          rm -rf /Applications/Oat.app
+          cp -R build/Build/Products/Release/Oat.app /Applications/Oat.app
+          seed=$(head -c 32 /dev/urandom | base64)
+          echo "::add-mask::$seed"
+          public=$(OAT_SPARKLE_KEY="$seed" .venv/bin/python scripts/sparkle_release.py public-key)
+          plist=/Applications/Oat.app/Contents/Info.plist
+          plutil -replace CFBundleVersion -string 1 "$plist"
+          plutil -replace SUFeedURL -string "http://127.0.0.1:8765/appcast.xml" "$plist"
+          plutil -replace SUPublicEDKey -string "$public" "$plist"
+          codesign --force --timestamp=none --options runtime --preserve-metadata=entitlements \
+            --sign "$SIGN_ID" /Applications/Oat.app
+          mkdir feed
+          cp "Oat-$VERSION.zip" feed/
+          OAT_SPARKLE_KEY="$seed" .venv/bin/python scripts/sparkle_release.py appcast \
+            --archive "feed/Oat-$VERSION.zip" --version "$VERSION" --build "$GITHUB_RUN_NUMBER" \
+            --url "http://127.0.0.1:8765/Oat-$VERSION.zip" --out feed/appcast.xml
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory feed > feed.log 2>&1 &
+          # Last checked long ago, so the daily check is due at launch.
+          defaults write com.oat.Oat SULastCheckTime -date "2020-01-01 00:00:00 +0000"
+
+          diagnose() {
+            echo "== feed"; cat feed.log
+            echo "== installed: $(plutil -extract CFBundleVersion raw "$plist" 2>&1)"
+            log show --last 10m --style compact \
+              --predicate 'process == "Oat" OR process CONTAINS "Autoupdate" OR process CONTAINS "Installer" OR subsystem CONTAINS "sparkle"' \
+              | tail -80
+          }
+          open -n /Applications/Oat.app
+          for _ in $(seq 1 90); do
+            grep -q "GET /Oat-$VERSION.zip" feed.log && break
+            sleep 2
+          done
+          grep -q "GET /Oat-$VERSION.zip" feed.log || { echo "Oat never downloaded the update"; diagnose; exit 1; }
+          # Downloaded in the background; it installs when Oat quits.
+          sleep 20
+          osascript -e 'tell application "Oat" to quit'
+          for _ in $(seq 1 60); do
+            [[ "$(plutil -extract CFBundleVersion raw "$plist" 2>/dev/null)" == "$GITHUB_RUN_NUMBER" ]] && break
+            sleep 2
+          done
+          [[ "$(plutil -extract CFBundleVersion raw "$plist")" == "$GITHUB_RUN_NUMBER" ]] \
+            || { echo "The update didn't install"; diagnose; exit 1; }
+          codesign --verify --deep --strict /Applications/Oat.app
+          echo "Build 1 updated itself to build $GITHUB_RUN_NUMBER"
+          kill %1 || true
+
       - uses: actions/upload-artifact@v4
         with:
           name: Oat-${{ env.VERSION }}
-          path: Oat-${{ env.VERSION }}.dmg
+          path: |
+            Oat-${{ env.VERSION }}.dmg
+            Oat-${{ env.VERSION }}.zip
+            appcast.xml
 
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -111,10 +258,12 @@ jobs:
              **Open Anyway** next to Oat, then confirm.
 
           Oat lives in the menu bar. Needs an Apple silicon Mac with macOS 14 or later.
-          After an update, macOS may ask for microphone and screen-recording
-          permission again.
+
+          From now on Oat updates itself: it checks once a day and installs new
+          versions when it quits (or click **Install** in the menu bar). If you
+          have Oat 0.2.0 or earlier, install this one by hand once.
 
           Connect Claude Code: \`claude mcp add oat -- /Applications/Oat.app/Contents/MacOS/oat-mcp\`
           EOF
-          gh release create "$GITHUB_REF_NAME" "Oat-$VERSION.dmg" --title "Oat $VERSION" \
+          gh release create "$GITHUB_REF_NAME" "Oat-$VERSION.dmg" "Oat-$VERSION.zip" appcast.xml --title "Oat $VERSION" \
             --notes-file notes.md --verify-tag

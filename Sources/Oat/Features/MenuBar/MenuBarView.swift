@@ -26,6 +26,7 @@ struct MenuBarView: View {
     @EnvironmentObject private var coordinator: RecordingCoordinator
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var updates: UpdateChecker
+    @EnvironmentObject private var updater: AppUpdater
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -81,10 +82,20 @@ struct MenuBarView: View {
             .onChange(of: settings.settings.detectionMode) { _, _ in coordinator.settingsChanged() }
 
             if let update = updates.available {
-                Link(destination: update.downloadURL ?? update.pageURL) {
-                    Label("Oat \(update.version) is available. Download", systemImage: "arrow.down.circle")
+                if updater.isEnabled {
+                    Button {
+                        updater.checkForUpdates()
+                    } label: {
+                        Label("Oat \(update.version) is available. Install…", systemImage: "arrow.down.circle")
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                } else {
+                    Link(destination: update.downloadURL ?? update.pageURL) {
+                        Label("Oat \(update.version) is available. Download", systemImage: "arrow.down.circle")
+                    }
+                    .font(.caption)
                 }
-                .font(.caption)
             }
 
             HStack {

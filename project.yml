@@ -15,6 +15,9 @@ packages:
   WhisperKit:
     url: https://github.com/argmaxinc/WhisperKit
     from: "0.9.0"
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.6.0"
 
 settings:
   base:
@@ -35,6 +38,7 @@ targets:
         product: OatCore
       - package: GRDB
       - package: WhisperKit
+      - package: Sparkle
       - sdk: NaturalLanguage.framework
       - sdk: PDFKit.framework
       - sdk: CoreAudio.framework
@@ -65,8 +69,20 @@ targets:
               codesign --force --options runtime --timestamp=none --sign "${EXPANDED_CODE_SIGN_IDENTITY}" "${dest}"
             fi
           done
+    # Sparkle reads these. The public key is set by the Release workflow
+    # (from the OAT_SPARKLE_KEY secret); builds without one don't install
+    # updates themselves and show a download link instead.
+    info:
+      path: Config/Oat-Info.plist
+      properties:
+        SUFeedURL: https://github.com/edisonmoy/oat/releases/latest/download/appcast.xml
+        SUPublicEDKey: $(SPARKLE_PUBLIC_KEY)
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        SUScheduledCheckInterval: 86400
     settings:
       base:
+        SPARKLE_PUBLIC_KEY: ""
         PRODUCT_BUNDLE_IDENTIFIER: com.oat.Oat
         PRODUCT_NAME: Oat
         GENERATE_INFOPLIST_FILE: YES
@@ -88,6 +104,10 @@ targets:
       properties:
         com.apple.security.device.audio-input: true
         com.apple.security.personal-information.calendars: true
+        # Release builds are signed with a self-signed certificate, which has
+        # no Apple team ID; library validation would then refuse to load the
+        # embedded Sparkle.framework. Drop this once there's a Developer ID.
+        com.apple.security.cs.disable-library-validation: true
 
   OatTests:
     type: bundle.unit-test
