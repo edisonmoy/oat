@@ -60,6 +60,7 @@ struct ContentView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: newNote) {
                     Label("New note", systemImage: "plus")
+                        .labelStyle(.titleAndIcon)
                 }
                 .help("New note (⌘N)")
             }

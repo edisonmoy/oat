@@ -10,9 +10,11 @@ export OAT_HOME
 "$app/Contents/MacOS/oatctl" seed-demo
 
 for look in light dark; do
-  if [ "$look" = dark ]; then defaults write -g AppleInterfaceStyle Dark; fi
   for page in home meeting transcript chat connect; do
-    "$app/Contents/MacOS/Oat" -OatScreenshot "$page" -ApplePersistenceIgnoreState YES > /dev/null 2>&1 &
+    dark=NO
+    [ "$look" = dark ] && dark=YES
+    "$app/Contents/MacOS/Oat" -OatScreenshot "$page" -OatScreenshotDark "$dark" \
+      -ApplePersistenceIgnoreState YES > /dev/null 2>&1 &
     pid=$!
     sleep 8
     osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' 2>/dev/null
@@ -23,5 +25,4 @@ for look in light dark; do
     sleep 1
   done
 done
-defaults delete -g AppleInterfaceStyle 2>/dev/null
 ls -l "$out"

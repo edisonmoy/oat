@@ -83,7 +83,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let env = Self.environment else { return }
         AppDelegate.applyDockPolicy(showInDock: env.settings.settings.showInDock || Screenshot.page != nil)
         // Screenshots show the window alone: no permission prompts, detection or updates.
-        guard Screenshot.page == nil else { return }
+        guard Screenshot.page == nil else {
+            if Screenshot.dark { NSApp.appearance = NSAppearance(named: .darkAqua) }
+            return
+        }
         env.recording.startDetection()
         env.recording.resumeInterrupted()
         env.updates.start(every: UpdateChecker.daily) { env.settings.settings.checkForUpdates }
@@ -131,4 +134,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// scripts/ui-screenshots.sh.
 enum Screenshot {
     static var page: String? { UserDefaults.standard.string(forKey: "OatScreenshot") }
+    /// `-OatScreenshotDark YES` takes it in dark mode.
+    static var dark: Bool { UserDefaults.standard.bool(forKey: "OatScreenshotDark") }
 }

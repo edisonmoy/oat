@@ -68,6 +68,7 @@ struct MeetingDetailView: View {
         }
         // The page shows the title large; the window bar stays quiet.
         .navigationTitle("")
+        .toolbarBackground(Color.oatPaper, for: .windowToolbar)
         .toolbar { toolbar }
         .task(id: meeting.id) {
             load()
