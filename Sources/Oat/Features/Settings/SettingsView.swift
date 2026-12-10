@@ -338,22 +338,6 @@ private struct IntegrationsSettings: View {
 // MARK: - Agents (MCP)
 
 private struct AgentsSettings: View {
-    private var serverPath: String {
-        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/oat-mcp").path
-    }
-
-    private var claudeCommand: String { "claude mcp add oat -- \"\(serverPath)\"" }
-
-    private var jsonConfig: String {
-        """
-        {
-          "mcpServers": {
-            "oat": { "command": "\(serverPath)" }
-          }
-        }
-        """
-    }
-
     var body: some View {
         Form {
             Section("Give your agents your meetings") {
@@ -365,13 +349,13 @@ private struct AgentsSettings: View {
                 .font(.callout)
             }
             Section("Claude Code") {
-                CopyRow(text: claudeCommand)
+                CopyRow(text: AgentSetup.claudeCommand)
             }
             Section("Claude Desktop, Cursor and others (JSON config)") {
-                CopyRow(text: jsonConfig)
+                CopyRow(text: AgentSetup.jsonConfig)
             }
             Section("Command line") {
-                CopyRow(text: "\"\(Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/oatctl").path)\" list")
+                CopyRow(text: AgentSetup.cliExample)
             }
         }
         .formStyle(.grouped)
@@ -387,10 +371,7 @@ private struct CopyRow: View {
                 .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-            }
+            Button("Copy") { AgentSetup.copy(text) }
         }
     }
 }

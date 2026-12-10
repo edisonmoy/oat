@@ -1,4 +1,5 @@
 import Combine
+import EventKit
 import Foundation
 import GRDB
 import OatCore
@@ -169,6 +170,31 @@ final class AppEnvironment: ObservableObject {
 
     func requestNewMeeting() {
         if let meeting = createMeeting() { pendingSelection = meeting.id }
+    }
+
+    /// Notes for a calendar event: linked to it, with its attendees and the
+    /// default template. Reuses notes already made for it that day.
+    @discardableResult
+    func createMeeting(from event: EKEvent) -> Int64? {
+        let context = CalendarService.context(for: event)
+        // A repeating event keeps its identifier, so match on the day too.
+        if let existing = meetings.first(where: {
+            $0.calendarEventId == context.eventId && Calendar.current.isDate($0.startedAt, inSameDayAs: event.startDate)
+        }) { return existing.id }
+        guard let meeting = createMeeting(title: context.title, calendarEventId: context.eventId),
+              let id = meeting.id else { return nil }
+        if let template = settings.settings.defaultTemplateId {
+            try? meetingRepository.setTemplate(id, templateId: template)
+        }
+        let attendees = CalendarService.attendees(from: event).map { Attendee(meetingId: id, name: $0.name, email: $0.email) }
+        try? attendeeRepository.replaceAll(for: id, attendees: attendees)
+        return id
+    }
+
+    /// Attendee names for each meeting, for "Suzanne, Scott & Kent" in lists.
+    func attendeeNames(limit: Int = 500) -> [Int64: [String]] {
+        let summaries = (try? library.list(MeetingFilter(limit: limit))) ?? []
+        return Dictionary(summaries.map { ($0.id, $0.attendees.map(\.name)) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Deletes the meeting and its audio.

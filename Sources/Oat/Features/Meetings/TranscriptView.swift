@@ -19,36 +19,71 @@ struct TranscriptView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: 6) {
                     if live {
                         Label("Live — rough; the final transcript is made after the call",
                               systemImage: "dot.radiowaves.left.and.right")
-                            .font(.caption)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
+                            .padding(.leading, Self.gutter)
+                            .padding(.bottom, 8)
                     }
                     ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                        HStack(alignment: .top, spacing: 8) {
-                            Text(Speaker.displayName(line.speaker))
-                                .font(.caption.bold())
-                                .foregroundStyle(line.speaker == Speaker.me ? Color.oat : .secondary)
-                                .frame(width: 40, alignment: .trailing)
-                            Text(line.text)
-                                .font(.callout)
-                                .foregroundStyle(live ? .secondary : .primary)
-                                .textSelection(.enabled)
-                            Spacer(minLength: 0)
-                            Text(TranscriptFormatter.timestamp(line.start))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.tertiary)
-                        }
-                        .id(index)
+                        let startsTurn = index == 0 || lines[index - 1].speaker != line.speaker
+                        TranscriptLine(line: line, startsTurn: startsTurn, live: live)
+                            .padding(.top, startsTurn && index > 0 ? 12 : 0)
+                            .id(index)
                     }
                 }
-                .padding()
+                .padding(.horizontal, 32)
+                .padding(.top, 8)
+                .padding(.bottom, 110)
+                .frame(maxWidth: OatLayout.column + Self.gutter)
+                .frame(maxWidth: .infinity)
             }
             .onChange(of: lines.count) { _, count in
                 guard live, count > 0 else { return }
                 withAnimation { proxy.scrollTo(count - 1, anchor: .bottom) }
+            }
+        }
+    }
+
+    /// Room on the left for timestamps.
+    static let gutter: CGFloat = 56
+}
+
+/// A speaker's name (at the start of a turn) over a tinted bubble, with the
+/// time in the left gutter.
+private struct TranscriptLine: View {
+    let line: DialogueLine
+    let startsTurn: Bool
+    let live: Bool
+
+    private var isMe: Bool { line.speaker == Speaker.me }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if startsTurn {
+                Text(Speaker.displayName(line.speaker))
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(isMe ? Color.oatMeText : Color.oatThemText)
+                    .padding(.leading, TranscriptView.gutter)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(startsTurn ? TranscriptFormatter.timestamp(line.start) : "")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                    .frame(width: TranscriptView.gutter, alignment: .leading)
+                Text(line.text)
+                    .font(.system(size: 14))
+                    .lineSpacing(3)
+                    .foregroundStyle(live ? .secondary : .primary)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(isMe ? Color.oatMeBubble : Color.oatThemBubble,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                Spacer(minLength: 40)
             }
         }
     }
@@ -62,7 +97,7 @@ struct AudioLevelView: View {
     var body: some View {
         HStack(spacing: 4) {
             LevelBar(label: "Me", level: micLevel, color: .oat)
-            LevelBar(label: "Them", level: systemLevel, color: .orange)
+            LevelBar(label: "Them", level: systemLevel, color: .oatThemText)
         }
         .frame(height: 16)
     }

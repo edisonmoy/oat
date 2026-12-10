@@ -26,6 +26,7 @@ struct OatApp: App {
                 .frame(minWidth: 860, minHeight: 540)
                 .tint(.oat)
         }
+        .defaultSize(width: 1200, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Meeting") { env.requestNewMeeting() }
@@ -45,7 +46,7 @@ struct OatApp: App {
                 .environmentObject(settings)
                 .tint(.oat)
         } label: {
-            MenuBarLabel(coordinator: env.recording)
+            MenuBarLabel(coordinator: env.recording, calendar: env.calendarService)
         }
         .menuBarExtraStyle(.window)
 
@@ -79,7 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let env = Self.environment else { return }
-        AppDelegate.applyDockPolicy(showInDock: env.settings.settings.showInDock)
+        AppDelegate.applyDockPolicy(showInDock: env.settings.settings.showInDock || Screenshot.page != nil)
+        // Screenshots show the window alone: no permission prompts, detection or updates.
+        guard Screenshot.page == nil else { return }
         env.recording.startDetection()
         env.recording.resumeInterrupted()
         env.updates.start(every: UpdateChecker.daily) { env.settings.settings.checkForUpdates }
@@ -120,4 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return error.localizedDescription
         }
     }
+}
+
+/// `Oat -OatScreenshot <page>` opens one page for a screenshot (home, meeting,
+/// transcript, chat or connect). CI uses it to show how the app looks:
+/// scripts/ui-screenshots.sh.
+enum Screenshot {
+    static var page: String? { UserDefaults.standard.string(forKey: "OatScreenshot") }
 }

@@ -2,25 +2,32 @@ import AppKit
 import OatCore
 import SwiftUI
 
+/// One meeting: a serif title, a row of pills (notes or transcript, calendar
+/// event and people, folder, record), then the notes or transcript in a
+/// reading column, with "Ask anything" floating below. Ask and Insights open
+/// in the inspector on the right.
 struct MeetingDetailView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var recording: RecordingCoordinator
     let meeting: Meeting
 
-    enum NotesTab: String, CaseIterable { case enhanced = "Enhanced", mine = "My notes" }
-    enum SideTab: String, CaseIterable { case transcript = "Transcript", insights = "Insights", ask = "Ask" }
+    enum SideTab: String, CaseIterable { case ask = "Ask", insights = "Insights" }
 
     @State private var title = ""
     @State private var rawNote = ""
     @State private var enhancedNote = ""
     @State private var hasEnhanced = false
+    @State private var mode = NotesMode.notes
     @State private var notesTab = NotesTab.mine
-    @State private var sideTab = SideTab.transcript
-    @State private var showingSide = true
+    @State private var sideTab = SideTab.ask
+    @State private var showingInspector = false
+    @State private var askRequest: ChatRequest?
+    @State private var askSession = UUID()
     @State private var segments: [TranscriptSegmentRecord] = []
     @State private var attendees: [Attendee] = []
     @State private var insight: MeetingInsight?
     @State private var templates: [Template] = []
+    @State private var recipe: Template?
     @State private var templateId: Int64?
     @State private var enhancing = false
     @State private var message: String?
@@ -31,16 +38,39 @@ struct MeetingDetailView: View {
     private var isProcessing: Bool { meeting.meetingStatus == .processing || recording.processing.contains(id) }
 
     var body: some View {
-        HSplitView {
-            notesPane
-                .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if showingSide {
-                sidePane
-                    .frame(minWidth: 260, idealWidth: 320, maxWidth: 420, maxHeight: .infinity, alignment: .top)
+        VStack(alignment: .leading, spacing: 0) {
+            header
+                .padding(.horizontal, 32)
+                .padding(.top, 20)
+                .oatColumn()
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color.oatPaper)
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                BottomFade()
+                AskBar(recipe: recipe?.name, onSubmit: { ask(.question($0)) }, onRecipe: recipeAction)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.oatPaper)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: meeting.id) { load() }
+        .overlay(alignment: .bottom) {
+            if let message {
+                Toast(text: message) { self.message = nil }
+                    .padding(.bottom, 84)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .inspector(isPresented: $showingInspector) {
+            inspector.inspectorColumnWidth(min: 280, ideal: 340, max: 460)
+        }
+        .navigationTitle(title.isEmpty ? "Untitled meeting" : title)
+        .toolbar { toolbar }
+        .task(id: meeting.id) {
+            load()
+            if Screenshot.page == "transcript" { mode = .transcript }
+        }
         // The pipeline writes in the background: reload when it finishes.
         .onChange(of: meeting.status) { _, _ in load(keepEdits: true) }
         .onChange(of: meeting.updatedAt) { _, _ in load(keepEdits: true) }
@@ -49,14 +79,6 @@ struct MeetingDetailView: View {
         .onDisappear {
             saveTitle()
             saveRawNote()
-        }
-        .toolbar { toolbar }
-        .overlay(alignment: .bottom) {
-            if let message {
-                Toast(text: message) { self.message = nil }
-                    .padding(.bottom, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
         }
         .animation(.easeOut(duration: 0.2), value: message)
         .task(id: message) {
@@ -67,142 +89,95 @@ struct MeetingDetailView: View {
         }
     }
 
-    /// "Ann, Bob, Cara and 9 others": a long invite list stays readable.
-    static func attendeeSummary(_ names: [String], shown: Int = 4) -> String {
-        guard names.count > shown + 1 else { return names.joined(separator: ", ") }
-        return names.prefix(shown).joined(separator: ", ") + " and \(names.count - shown) others"
+    private var recipeAction: (() -> Void)? {
+        guard let recipe else { return nil }
+        return { ask(.recipe(recipe)) }
     }
 
-    // MARK: - Notes
+    // MARK: - Header
 
-    private var notesPane: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            TextField("Meeting title", text: $title)
-                .font(.largeTitle.bold())
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            TextField("Meeting title", text: $title, axis: .vertical)
+                .font(.oatDisplay(34))
                 .textFieldStyle(.plain)
-                .padding(.horizontal)
-                .padding(.top)
+                .lineLimit(1...3)
                 .onSubmit(saveTitle)
 
-            HStack(spacing: 6) {
-                Text(meeting.startedAt, format: .dateTime.weekday().month().day().hour().minute())
-                if let duration = meeting.duration, duration > 0 {
-                    Text("· \(Int((duration / 60).rounded())) min")
-                }
-                if let app = meeting.sourceApp { Text("· \(app)") }
-            }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal)
-            .padding(.top, 2)
-
-            EventMenu(meeting: meeting, nearby: nearbyEvents, link: linkEvent)
-                .onAppear { nearbyEvents = env.calendarService.nearbyContexts(at: meeting.startedAt) }
-                .padding(.horizontal)
-                .padding(.top, 2)
-
-            if !attendees.isEmpty {
-                Text(Self.attendeeSummary(attendees.map(\.name)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(attendees.map(\.name).joined(separator: ", "))
-                    .padding(.horizontal)
-                    .padding(.top, 2)
+            HStack(spacing: 8) {
+                NotesModeSwitch(mode: $mode, notesTab: $notesTab, templateId: $templateId, templates: templates,
+                                hasEnhanced: hasEnhanced, enhancing: enhancing,
+                                canEnhance: !(enhancing || isRecordingThis || isProcessing), enhance: enhance)
+                    .onChange(of: templateId) { _, newValue in
+                        try? env.meetingRepository.setTemplate(id, templateId: newValue)
+                    }
+                EventMenu(meeting: meeting, attendees: attendees, nearby: nearbyEvents, link: linkEvent)
+                    .onAppear { nearbyEvents = env.calendarService.nearbyContexts(at: meeting.startedAt) }
+                FolderMenu(meeting: meeting)
+                Spacer(minLength: 8)
+                recordButton
             }
 
             statusBanner
-                .padding(.horizontal)
-                .padding(.top, 8)
-
             if isRecordingThis {
                 AudioLevelView(micLevel: recording.micLevel, systemLevel: recording.systemLevel)
-                    .padding(.horizontal)
-                    .padding(.top, 6)
+                    .frame(maxWidth: 360)
                 if let warning = recording.systemAudioWarning {
                     SystemAudioWarning(text: warning)
-                        .padding(.horizontal)
-                        .padding(.top, 4)
                 }
-            }
-
-            HStack {
-                Picker("", selection: $notesTab) {
-                    ForEach(NotesTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 200)
-                .disabled(!hasEnhanced)
-                Spacer()
-                Picker("Template", selection: $templateId) {
-                    Text("Default").tag(Int64?.none)
-                    ForEach(templates) { template in
-                        Text(template.name).tag(template.id)
-                    }
-                }
-                .frame(maxWidth: 220)
-                .onChange(of: templateId) { _, newValue in
-                    try? env.meetingRepository.setTemplate(id, templateId: newValue)
-                }
-            }
-            .padding(.horizontal)
-            .padding(.top, 8)
-
-            Divider().padding(.top, 8)
-
-            if notesTab == .enhanced && hasEnhanced {
-                TextEditor(text: $enhancedNote)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 12)
-            } else {
-                TextEditor(text: $rawNote)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 12)
-                    .overlay(alignment: .topLeading) {
-                        if rawNote.isEmpty {
-                            Text("Jot down anything. After the call, Oat writes full notes from these and the transcript.")
-                                .foregroundStyle(.tertiary)
-                                .padding(.horizontal, 17)
-                                .padding(.top, 8)
-                                .allowsHitTesting(false)
-                        }
-                    }
             }
         }
+        .padding(.bottom, 12)
     }
 
-    private func linkEvent(_ event: CalendarContext?) {
-        saveRawNote()
-        env.linkEvent(id, to: event)
-        title = event?.title ?? title
-        attendees = (try? env.attendeeRepository.forMeeting(id)) ?? []
-        message = event.map { "Linked to \($0.title)" } ?? "Unlinked from the calendar"
+    @ViewBuilder
+    private var recordButton: some View {
+        if isRecordingThis {
+            Button { Task { await recording.toggle(meetingId: nil) } } label: {
+                Label("Stop", systemImage: "stop.fill")
+            }
+            .buttonStyle(.pillProminent)
+            .help("Stop recording")
+        } else {
+            Button { Task { await recording.toggle(meetingId: meeting.id) } } label: {
+                if segments.isEmpty {
+                    Label("Record", systemImage: "record.circle")
+                } else {
+                    Text("Resume")
+                }
+            }
+            .buttonStyle(.pill)
+            .disabled(recording.isRecording)
+            .help("Record your mic and the call's audio")
+        }
     }
 
     @ViewBuilder
     private var statusBanner: some View {
         if isRecordingThis {
-            Label("Recording — Oat stops when the call ends", systemImage: "record.circle.fill")
-                .font(.callout)
-                .foregroundStyle(.red)
-        } else if isProcessing {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("Transcribing and writing your notes…").font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Circle().fill(.red).frame(width: 7, height: 7)
+                Text("Recording — Oat stops when the call ends")
             }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        } else if isProcessing {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Transcribing and writing your notes…")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
         } else if meeting.meetingStatus == .failed {
             HStack(alignment: .top) {
                 Label(meeting.processingError ?? "Processing failed.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
                     .foregroundStyle(.orange)
                 Spacer()
-                Button("Retry") { recording.process(meetingId: id) }
+                Button("Retry") { recording.process(meetingId: id) }.buttonStyle(.pill)
             }
+            .font(.callout)
+            .padding(12)
+            .oatCard(radius: 12)
         } else if let warning = meeting.processingError, !warning.isEmpty {
             Label(warning, systemImage: "info.circle")
                 .font(.caption)
@@ -211,77 +186,94 @@ struct MeetingDetailView: View {
         }
     }
 
-    // MARK: - Side pane
+    // MARK: - Notes and transcript
 
-    private var sidePane: some View {
+    @ViewBuilder
+    private var content: some View {
+        switch mode {
+        case .notes:
+            notesEditor
+        case .transcript:
+            transcript
+        }
+    }
+
+    private var notesEditor: some View {
+        Group {
+            if notesTab == .enhanced && hasEnhanced {
+                TextEditor(text: $enhancedNote)
+            } else {
+                TextEditor(text: $rawNote)
+                    .overlay(alignment: .topLeading) {
+                        if rawNote.isEmpty {
+                            Text("Write notes… After the call, Oat turns them and the transcript into full notes.")
+                                .foregroundStyle(.tertiary)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+            }
+        }
+        .font(.system(size: 15))
+        .lineSpacing(5)
+        .scrollContentBackground(.hidden)
+        .scrollIndicators(.never)
+        .contentMargins(.bottom, 100, for: .scrollContent)
+        .padding(.horizontal, 27)
+        .frame(maxWidth: OatLayout.column)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var transcript: some View {
+        if isRecordingThis {
+            if recording.liveSegments.isEmpty {
+                ContentUnavailableView("Listening…", systemImage: "waveform",
+                                       description: Text("A rough live transcript appears here as people speak."))
+            } else {
+                TranscriptView(liveSegments: recording.liveSegments)
+            }
+        } else if segments.isEmpty {
+            ContentUnavailableView("No transcript", systemImage: "waveform",
+                                   description: Text("Record a meeting to get a transcript."))
+        } else {
+            TranscriptView(segments: segments)
+        }
+    }
+
+    // MARK: - Inspector
+
+    private var inspector: some View {
         VStack(spacing: 0) {
             Picker("", selection: $sideTab) {
                 ForEach(SideTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .padding(8)
+            .padding(10)
             Divider()
             switch sideTab {
-            case .transcript:
-                if isRecordingThis {
-                    if recording.liveSegments.isEmpty {
-                        ContentUnavailableView("Listening…", systemImage: "waveform",
-                                               description: Text("A rough live transcript appears here as people speak."))
-                    } else {
-                        TranscriptView(liveSegments: recording.liveSegments)
-                    }
-                } else if segments.isEmpty {
-                    ContentUnavailableView("No transcript", systemImage: "waveform",
-                                           description: Text("Record a meeting to get a transcript."))
-                } else {
-                    TranscriptView(segments: segments)
-                }
+            case .ask:
+                AskAIView(viewModel: ChatViewModel(scope: .meeting(meeting), env: env),
+                          showsHeader: false, initialRequest: askRequest)
+                    .id(askSession)
             case .insights:
                 InsightsView(insight: insight)
-            case .ask:
-                AskAIView(viewModel: ChatViewModel(scope: .meeting(meeting), env: env), showsHeader: false)
             }
         }
+    }
+
+    private func ask(_ request: ChatRequest) {
+        askRequest = request
+        askSession = UUID()
+        sideTab = .ask
+        showingInspector = true
     }
 
     // MARK: - Toolbar
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem {
-            Button {
-                Task { await recording.toggle(meetingId: isRecordingThis ? nil : meeting.id) }
-            } label: {
-                if isRecordingThis {
-                    Label("Stop", systemImage: "stop.circle.fill").foregroundStyle(.red)
-                } else {
-                    Label(segments.isEmpty ? "Record" : "Resume recording", systemImage: "record.circle")
-                }
-            }
-            .disabled(recording.isRecording && !isRecordingThis)
-            .help(isRecordingThis ? "Stop recording" : "Record your mic and the call's audio")
-        }
-        ToolbarItem {
-            Button(action: enhance) {
-                if enhancing {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Label("Enhance", systemImage: "wand.and.stars")
-                }
-            }
-            .disabled(enhancing || isRecordingThis || isProcessing)
-            .help("Write full notes from your notes and the transcript with the selected template")
-        }
-        ToolbarItem {
-            Button {
-                showingSide = true
-                sideTab = .ask
-            } label: {
-                Label("Ask AI", systemImage: "sparkles")
-            }
-            .help("Ask about this meeting, or run a recipe")
-        }
         ToolbarItem {
             Menu {
                 Button("Copy as Markdown") { copyMarkdown() }
@@ -293,13 +285,24 @@ struct MeetingDetailView: View {
             } label: {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
+            .help("Copy, export or share these notes")
         }
         ToolbarItem {
-            Toggle(isOn: $showingSide) {
-                Label("Transcript", systemImage: "sidebar.right")
+            Button {
+                showingInspector.toggle()
+            } label: {
+                Label("Ask and insights", systemImage: "sidebar.right")
             }
-            .toggleStyle(.button)
+            .help("Ask about this meeting, and see talk time and action items")
         }
+    }
+
+    private func linkEvent(_ event: CalendarContext?) {
+        saveRawNote()
+        env.linkEvent(id, to: event)
+        title = event?.title ?? title
+        attendees = (try? env.attendeeRepository.forMeeting(id)) ?? []
+        message = event.map { "Linked to \($0.title)" } ?? "Unlinked from the calendar"
     }
 
     // MARK: - Load / save
@@ -311,6 +314,8 @@ struct MeetingDetailView: View {
             rawNote = (try? env.noteRepository.rawNote(for: id).contentMarkdown) ?? ""
             templateId = meeting.templateId
             templates = (try? env.templateRepository.all(kind: .template)) ?? []
+            let recipes = (try? env.templateRepository.all(kind: .recipe)) ?? []
+            recipe = recipes.first { $0.name == "Follow-up email" } ?? recipes.first
         }
         let enhanced = (try? env.noteRepository.enhancedNote(for: id))?.contentMarkdown
         if let enhanced, enhanced != enhancedNote {
@@ -357,6 +362,7 @@ struct MeetingDetailView: View {
                 enhancedNote = result
                 hasEnhanced = true
                 notesTab = .enhanced
+                mode = .notes
             } catch {
                 message = MeetingProcessor.describe(error)
             }

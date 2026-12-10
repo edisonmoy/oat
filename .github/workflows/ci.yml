@@ -171,6 +171,21 @@ jobs:
           .venv/bin/pip install --quiet "mcp==2.3.0"
           .venv/bin/python scripts/e2e_mcp.py --bin "$bin"
 
+      - name: Screenshots of the main pages
+        continue-on-error: true
+        run: |
+          dir=$(xcodebuild -showBuildSettings -scheme Oat -destination 'platform=macOS' 2>/dev/null \
+                | awk -F' = ' '/ BUILT_PRODUCTS_DIR = /{print $2; exit}')
+          scripts/ui-screenshots.sh "$dir/Oat.app" screenshots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots
+          if-no-files-found: ignore
+
       - name: Test with coverage
         run: |
           set -o pipefail
@@ -200,12 +215,14 @@ jobs:
               'EventMenu.swift',
               'Toast.swift',
               'InsightsView.swift',
-              'MeetingRow.swift',
               'SettingsView.swift',
               'UpdateSettings.swift',
               'TranscriptView.swift',
               'AskAIView.swift',
               'PeopleView.swift',
+              'HomeView.swift',
+              'ConnectView.swift',
+              'OatStyle.swift',
               'MeetingPromptPanel.swift',
               # Hardware / model / OS-permission dependent (mic, screen
               # capture, Core Audio process list, EventKit, WhisperKit models)
