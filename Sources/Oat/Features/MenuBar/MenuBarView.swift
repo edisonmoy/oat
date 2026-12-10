@@ -259,10 +259,10 @@ private struct MenuRowStyle: ButtonStyle {
     var inset: CGFloat = 14
 
     func makeBody(configuration: Configuration) -> some View {
-        Body(configuration: configuration, inset: inset)
+        RowBody(configuration: configuration, inset: inset)
     }
 
-    private struct Body: View {
+    private struct RowBody: View {
         let configuration: ButtonStyleConfiguration
         let inset: CGFloat
         @State private var hovering = false
