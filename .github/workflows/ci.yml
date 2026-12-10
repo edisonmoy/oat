@@ -223,6 +223,7 @@ jobs:
               'HomeView.swift',
               'ConnectView.swift',
               'OatStyle.swift',
+              'NotesReader.swift',
               'MeetingPromptPanel.swift',
               # Hardware / model / OS-permission dependent (mic, screen
               # capture, Core Audio process list, EventKit, WhisperKit models)

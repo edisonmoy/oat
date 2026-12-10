@@ -8,6 +8,10 @@ import SwiftUI
 extension Color {
     /// The page behind content: warm off-white, warm near-black in dark mode.
     static let oatPaper = Color.dynamic(light: 0xF7F6F1, dark: 0x1C1B19)
+    /// The sidebar: a shade deeper than the page.
+    static let oatSidebar = Color.dynamic(light: 0xF0EFEA, dark: 0x171615)
+    /// The picked place in the sidebar.
+    static let oatSelected = Color.dynamic(light: 0xE4E2DB, dark: 0x2D2C29)
     /// Cards and the floating composer.
     static let oatCard = Color.dynamic(light: 0xFFFFFF, dark: 0x272624)
     /// Hover and pressed rows.
@@ -181,6 +185,7 @@ struct AskBar: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .focused($focused)
+                .focusEffectDisabled()
                 .onSubmit(submit)
             if !text.isEmpty {
                 Button(action: submit) {

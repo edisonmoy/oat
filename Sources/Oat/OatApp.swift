@@ -27,6 +27,7 @@ struct OatApp: App {
                 .tint(.oat)
         }
         .defaultSize(width: 1200, height: 800)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Meeting") { env.requestNewMeeting() }

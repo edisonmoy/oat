@@ -181,6 +181,7 @@ struct AskAIView: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .focused($focused)
+                .focusEffectDisabled()
                 .onSubmit { submit() }
 
             Button(action: submit) {

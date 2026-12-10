@@ -95,20 +95,20 @@ struct ConnectView: View {
         section("Agents", subtitle: "Put your Oat meetings to work in other apps") {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
                 ConnectorCard(symbol: "terminal", name: "Claude Code", detail: "Add Oat with one command",
-                              action: copied == "code" ? "Copied" : "Copy command") {
+                              action: copied == "code" ? "Copied" : "Copy") {
                     copy(AgentSetup.claudeCommand, as: "code")
                 }
                 ConnectorCard(symbol: "bubble.left.and.text.bubble.right", name: "Claude Desktop",
-                              detail: "Paste into claude_desktop_config.json",
-                              action: copied == "desktop" ? "Copied" : "Copy config") {
+                              detail: "Paste into its config file",
+                              action: copied == "desktop" ? "Copied" : "Copy") {
                     copy(AgentSetup.jsonConfig, as: "desktop")
                 }
-                ConnectorCard(symbol: "cube", name: "Cursor and others", detail: "Any MCP client, same JSON config",
-                              action: copied == "cursor" ? "Copied" : "Copy config") {
+                ConnectorCard(symbol: "cube", name: "Cursor & others", detail: "Any MCP client",
+                              action: copied == "cursor" ? "Copied" : "Copy") {
                     copy(AgentSetup.jsonConfig, as: "cursor")
                 }
                 ConnectorCard(symbol: "chevron.left.forwardslash.chevron.right", name: "Command line",
-                              detail: "oatctl lists, exports and searches", action: copied == "cli" ? "Copied" : "Copy") {
+                              detail: "Script it with oatctl", action: copied == "cli" ? "Copied" : "Copy") {
                     copy(AgentSetup.cliExample, as: "cli")
                 }
             }
@@ -159,11 +159,11 @@ private struct ConnectorCard: View {
         HStack(spacing: 14) {
             ConnectorIcon(symbol: symbol)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.system(size: 15, weight: .medium))
-                Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                Text(name).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
-            Button(action, action: perform).buttonStyle(.pill)
+            Button(action, action: perform).buttonStyle(.pill).fixedSize()
         }
         .padding(16)
         .oatCard()
@@ -180,8 +180,8 @@ private struct OutputCard: View {
         HStack(spacing: 14) {
             ConnectorIcon(symbol: symbol)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.system(size: 15, weight: .medium))
-                Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                Text(name).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             if on {
@@ -189,7 +189,7 @@ private struct OutputCard: View {
                     .font(.callout)
                     .foregroundStyle(Color.oatMeText)
             } else {
-                SettingsLink { Text("Set up") }.buttonStyle(.pill)
+                SettingsLink { Text("Set up") }.buttonStyle(.pill).fixedSize()
             }
         }
         .padding(16)

@@ -17,7 +17,7 @@ struct ContentView: View {
         case connect
     }
 
-    @State private var page: Page? = .home
+    @State private var page = Page.home
     @State private var path: [Int64] = []
     @State private var searchText = ""
     @State private var chatRequest: ChatRequest?
@@ -41,6 +41,7 @@ struct ContentView: View {
                     .navigationDestination(for: Int64.self) { id in meetingPage(id) }
             }
             .safeAreaInset(edge: .top, spacing: 0) { migrationNotice }
+            .toolbarBackground(Color.oatPaper, for: .windowToolbar)
         }
         .searchable(text: $searchText, placement: .sidebar, prompt: "Search meetings")
         .onChange(of: searchText) { _, text in
@@ -68,43 +69,44 @@ struct ContentView: View {
     // MARK: - Sidebar
 
     private var sidebar: some View {
-        List(selection: pageSelection) {
-            SwiftUI.Section {
-                Label("Home", systemImage: "house").tag(Page.home)
-                Label("People", systemImage: "person.2").tag(Page.people)
-                Label("Chat", systemImage: "bubble.left").tag(Page.chat)
-                Label("Connect", systemImage: "square.grid.2x2").tag(Page.connect)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 1) {
+                SidebarItem(title: "Home", symbol: "house", selected: page == .home) { select(.home) }
+                SidebarItem(title: "People", symbol: "person.2", selected: page == .people) { select(.people) }
+                SidebarItem(title: "Chat", symbol: "bubble.left", selected: page == .chat) { select(.chat) }
+                SidebarItem(title: "Connect", symbol: "square.grid.2x2", selected: page == .connect) { select(.connect) }
 
-            if let active = recording.active {
-                SwiftUI.Section("Recording") {
-                    Button { path = [active.meetingId] } label: {
-                        HStack(spacing: 8) {
-                            Circle().fill(.red).frame(width: 7, height: 7)
-                            Text(active.title).lineLimit(1)
-                            Spacer()
-                            TimelineView(.periodic(from: active.startedAt, by: 1)) { context in
-                                Text(Duration.seconds(context.date.timeIntervalSince(active.startedAt)),
-                                     format: .time(pattern: .minuteSecond))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
+                if let active = recording.active {
+                    sidebarHeading("Recording")
+                    SidebarItem(title: active.title, symbol: "record.circle.fill", tint: .red,
+                                selected: path == [active.meetingId]) { path = [active.meetingId] }
+                }
+
+                HStack {
+                    sidebarHeading("Folders")
+                    Spacer()
+                    Button {
+                        newFolderName = ""
+                        creatingFolder = true
+                    } label: {
+                        Image(systemName: "plus").font(.callout)
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .help("New folder")
+                    .padding(.top, 16)
+                    .padding(.trailing, 10)
+                }
+                ForEach(env.folders) { folder in
+                    SidebarItem(title: folder.name, symbol: "folder", selected: page == .folder(folder.id ?? 0)) {
+                        select(.folder(folder.id ?? 0))
+                    }
+                    .contextMenu {
+                        Button("Delete folder", role: .destructive) {
+                            if activeFolder?.id == folder.id { select(.home) }
+                            env.deleteFolder(folder)
                         }
                     }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            SwiftUI.Section {
-                ForEach(env.folders) { folder in
-                    Label(folder.name, systemImage: "folder")
-                        .tag(Page.folder(folder.id ?? 0))
-                        .contextMenu {
-                            Button("Delete folder", role: .destructive) {
-                                if activeFolder?.id == folder.id { pageSelection.wrappedValue = .home }
-                                env.deleteFolder(folder)
-                            }
-                        }
                 }
                 if creatingFolder {
                     TextField("Folder name", text: $newFolderName)
@@ -113,32 +115,31 @@ struct ContentView: View {
                         .onSubmit(createFolder)
                         .onExitCommand { creatingFolder = false }
                         .onAppear { folderFieldFocused = true }
-                }
-            } header: {
-                HStack {
-                    Text("Folders")
-                    Spacer()
-                    Button {
-                        newFolderName = ""
-                        creatingFolder = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("New folder")
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .oatCard(radius: 8)
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
         }
-        .listStyle(.sidebar)
+        .background(Color.oatSidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) { accountRow }
     }
 
+    private func sidebarHeading(_ text: String) -> some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .padding(.top, 16)
+            .padding(.bottom, 4)
+    }
+
     /// Picking a place in the sidebar closes any open meeting.
-    private var pageSelection: Binding<Page?> {
-        Binding(get: { page }, set: { newValue in
-            page = newValue
-            path = []
-        })
+    private func select(_ newPage: Page) {
+        page = newPage
+        path = []
     }
 
     /// Who you are and Settings, at the bottom of the sidebar.
@@ -157,8 +158,9 @@ struct ContentView: View {
             .buttonStyle(.borderless)
             .help("Settings")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
         .padding(.vertical, 12)
+        .background(Color.oatSidebar)
     }
 
     private func initials(_ name: String) -> String {
@@ -175,7 +177,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var pageView: some View {
-        switch page ?? .home {
+        switch page {
         case .home, .folder:
             HomeView(folder: activeFolder, searchText: searchText, open: { path = [$0] }, ask: openChat)
         case .people:
@@ -236,5 +238,37 @@ struct ContentView: View {
         if let folder = activeFolder { env.assignMeeting(meeting, folderID: folder.id) }
         if page == .chat || page == .connect || page == .people { page = .home }
         path = [id]
+    }
+}
+
+/// A place in the sidebar: an icon and a name, quietly highlighted when picked.
+private struct SidebarItem: View {
+    let title: String
+    let symbol: String
+    var tint: Color?
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 14))
+                    .foregroundStyle(tint ?? (selected ? Color.primary : Color.secondary))
+                    .frame(width: 20)
+                Text(title).font(.system(size: 14)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? Color.oatSelected : hovering ? Color.oatSelected.opacity(0.5) : .clear)
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }

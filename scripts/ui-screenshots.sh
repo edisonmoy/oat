@@ -9,11 +9,10 @@ OAT_HOME="$(mktemp -d)"
 export OAT_HOME
 "$app/Contents/MacOS/oatctl" seed-demo
 
-for page in home meeting transcript chat connect; do
-  for look in light dark; do
-    args=(-OatScreenshot "$page" -ApplePersistenceIgnoreState YES -NSQuitAlwaysKeepsWindows NO)
-    [ "$look" = dark ] && args+=(-AppleInterfaceStyle Dark)
-    "$app/Contents/MacOS/Oat" "${args[@]}" > /dev/null 2>&1 &
+for look in light dark; do
+  if [ "$look" = dark ]; then defaults write -g AppleInterfaceStyle Dark; fi
+  for page in home meeting transcript chat connect; do
+    "$app/Contents/MacOS/Oat" -OatScreenshot "$page" -ApplePersistenceIgnoreState YES > /dev/null 2>&1 &
     pid=$!
     sleep 8
     osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' 2>/dev/null
@@ -24,4 +23,5 @@ for page in home meeting transcript chat connect; do
     sleep 1
   done
 done
+defaults delete -g AppleInterfaceStyle 2>/dev/null
 ls -l "$out"

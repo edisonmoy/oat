@@ -17,6 +17,7 @@ struct MeetingDetailView: View {
     @State private var rawNote = ""
     @State private var enhancedNote = ""
     @State private var hasEnhanced = false
+    @State private var editingEnhanced = false
     @State private var mode = NotesMode.notes
     @State private var notesTab = NotesTab.mine
     @State private var sideTab = SideTab.ask
@@ -193,36 +194,11 @@ struct MeetingDetailView: View {
     private var content: some View {
         switch mode {
         case .notes:
-            notesEditor
+            NotesBody(rawNote: $rawNote, enhancedNote: $enhancedNote, editingEnhanced: $editingEnhanced,
+                      showsEnhanced: notesTab == .enhanced && hasEnhanced)
         case .transcript:
             transcript
         }
-    }
-
-    private var notesEditor: some View {
-        Group {
-            if notesTab == .enhanced && hasEnhanced {
-                TextEditor(text: $enhancedNote)
-            } else {
-                TextEditor(text: $rawNote)
-                    .overlay(alignment: .topLeading) {
-                        if rawNote.isEmpty {
-                            Text("Write notes… After the call, Oat turns them and the transcript into full notes.")
-                                .foregroundStyle(.tertiary)
-                                .padding(.leading, 5)
-                                .allowsHitTesting(false)
-                        }
-                    }
-            }
-        }
-        .font(.system(size: 15))
-        .lineSpacing(5)
-        .scrollContentBackground(.hidden)
-        .scrollIndicators(.never)
-        .contentMargins(.bottom, 100, for: .scrollContent)
-        .padding(.horizontal, 27)
-        .frame(maxWidth: OatLayout.column)
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
