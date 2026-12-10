@@ -65,7 +65,8 @@ struct MeetingDetailView: View {
         .inspector(isPresented: $showingInspector) {
             inspector.inspectorColumnWidth(min: 280, ideal: 340, max: 460)
         }
-        .navigationTitle(title.isEmpty ? "Untitled meeting" : title)
+        // The page shows the title large; the window bar stays quiet.
+        .navigationTitle("")
         .toolbar { toolbar }
         .task(id: meeting.id) {
             load()

@@ -43,8 +43,6 @@ struct ContentView: View {
             .safeAreaInset(edge: .top, spacing: 0) { migrationNotice }
         }
         .searchable(text: $searchText, placement: .sidebar, prompt: "Search meetings")
-        // Pages carry their own large titles.
-        .toolbar(removing: .title)
         .onChange(of: searchText) { _, text in
             guard !text.isEmpty else { return }
             if page != .home, activeFolder == nil { page = .home }
